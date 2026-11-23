@@ -1,0 +1,29 @@
+BasedOnStyle: Google
+IndentWidth: 4
+UseTab: Never
+
+# Important for constructor styles
+AllowShortFunctionsOnASingleLine: Empty
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: Never
+ConstructorInitializerIndentWidth: 4
+
+# Important for multi-line function calls and definitions
+AlignAfterOpenBracket: BlockIndent
+BinPackParameters: OnePerLine
+AllowAllParametersOfDeclarationOnNextLine: false
+ContinuationIndentWidth: 4
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+BreakAfterReturnType: Automatic
+PenaltyReturnTypeOnItsOwnLine: 1000
+
+# Important for multi-line template arguments 
+BreakBeforeTemplateCloser: true
+BreakTemplateDeclarations: Yes
+
+# Important for namespace indentation
+NamespaceIndentation: All
+
+# Access modifier indentation
+AccessModifierOffset: -4

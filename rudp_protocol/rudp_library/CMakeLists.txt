@@ -1,4 +1,5 @@
 add_subdirectory(platform)
-add_subdirectory(core)
-add_subdirectory(transport)
-add_subdirectory(api_layer)
+# add_subdirectory(core)
+add_subdirectory(common)
+# add_subdirectory(transport)
+# add_subdirectory(api_layer)

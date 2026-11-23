@@ -1,14 +1,21 @@
-#include <iostream>
-#include <string>
 #include <cstddef>
-#include <rudp/api_layer/placeholder.h>
-
-
-constexpr std::size_t REPEAT_COUNT = 4;
+#include <iostream>
+#include <rudp/common/endpoint.hpp>
+#include <string>
 
 auto main() -> int {
-    char name[] = "Nikita";
-    say_hello_n_times(name, std::strlen(name), REPEAT_COUNT);
+    auto test_endpoint = rudp::common::NetworkEndpoint(
+        rudp::common::IPv4Endpoint{
+            .address_bytes = {192, 153, 122, 122},
+            .port = 7000,
+        }
+    );
 
-	return 0;
+    std::cout << std::format(
+        "Is IPv4: {}\nIs IPv6: {}\n",
+        test_endpoint.is_ipv4(),
+        test_endpoint.is_ipv6()
+    );
+
+    return 0;
 }

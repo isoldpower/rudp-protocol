@@ -4,6 +4,7 @@ project(rudp_protocol
 	VERSION 0.0.1
 	DESCRIPTION "Multi-environment transport protocol living purely in layer 4 of the OSI model")
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if (NOT CMAKE_BUILD_TYPE)
 	set(CMAKE_BUILD_TYPE Release CACHE STRING "CMake build type" FORCE)
 endif()
