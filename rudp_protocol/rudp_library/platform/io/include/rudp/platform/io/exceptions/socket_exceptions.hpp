@@ -75,7 +75,7 @@ namespace rudp::platform::io::exceptions {
             : IoException(
                   status_code,
                   message,
-                  "https://man7.org/linux/man-pages/man2/socket.2.html",
+                  "https://man7.org/linux/man-pages/man2/socket.2.html"
               ) {}
     };
 }  // namespace rudp::platform::io::exceptions

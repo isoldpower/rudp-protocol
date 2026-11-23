@@ -17,6 +17,8 @@ BinPackArguments: false
 AllowAllArgumentsOnNextLine: false
 BreakAfterReturnType: Automatic
 PenaltyReturnTypeOnItsOwnLine: 1000
+PenaltyBreakAssignment: 1000
+PenaltyBreakScopeResolution: 1000
 
 # Important for multi-line template arguments 
 BreakBeforeTemplateCloser: true

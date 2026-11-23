@@ -66,7 +66,7 @@ namespace rudp::platform::io {
         virtual void attach_to(LinkPoller& poller, LinkListener& listener) = 0;
         virtual void detach() = 0;
 
-        virtual std::size_t max_payload() const = 0;
-        virtual common::NetworkEndpoint local_endpoint() const = 0;
+        virtual constexpr std::size_t max_payload() const = 0;
+        virtual const common::NetworkEndpoint& local_endpoint() const = 0;
     };
 }  // namespace rudp::platform::io

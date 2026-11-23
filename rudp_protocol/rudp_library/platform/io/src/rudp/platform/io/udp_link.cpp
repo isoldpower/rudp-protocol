@@ -1,5 +1,4 @@
 #include <netinet/in.h>
-#include <sys/socket.h>
 
 #include <cstddef>
 #include <rudp/platform/io/exceptions/socket_exceptions.hpp>
@@ -8,7 +7,8 @@
 
 namespace rudp::platform::io {
 
-    UdpLink::UdpLink(const common::NetworkEndpoint& local) {
+    UdpLink::UdpLink(const common::NetworkEndpoint& local)
+        : ref_endpoint(local) {
         // TODO: Make socket non-blocking (fcntl(fd, F_SETFL, O_NONBLOCK)) when
         // the lifecycle is implemented.
         // TODO: Investigate on cross-format IP connections (can IPv4 connect to
@@ -29,13 +29,25 @@ namespace rudp::platform::io {
         }
     }
 
+    UdpLink::~UdpLink() {
+        if (this->open_socket >= 0) {
+            ::close(this->open_socket);
+        }
+    }
+
+    UdpLink::UdpLink(UdpLink&& other) noexcept
+        : open_socket(std::exchange(other.open_socket, -1))
+        , ref_endpoint(other.local_endpoint()) {}
+
     void UdpLink::send_message(
         const common::NetworkEndpoint& destination,
         const common::AnonymousEnvelopeSet& messages
     ) {
         DualAddress destination_addr = this->build_dual_address(destination);
-        msghdr message_header =
-            this->build_message_header(destination_addr, messages);
+        msghdr message_header = this->build_send_header(
+            destination_addr,
+            messages
+        );
 
         ssize_t result = ::sendmsg(this->open_socket, &message_header, 0);
 
@@ -47,26 +59,39 @@ namespace rudp::platform::io {
     }
 
     std::optional<ReceivedPacket> UdpLink::try_receive() {
-        std::array<iovec, common::MAX_ENVELOPE_SET_SIZE> iovectors{};
-        // TODO: Read msg_controllen for additional packet metadata (after
-        // implemented in send_message).
-        msghdr message_header{
-            .msg_name = &this->local_binded.container.address,
-            .msg_namelen = this->local_binded.length,
-            .msg_iov = iovectors.data(),
-            .msg_iovlen = common::MAX_ENVELOPE_SET_SIZE,
-            .msg_controllen = 0,
-            .msg_flags = 0,
-        };
+        auto envelope_buffer = std::array<
+            std::byte,
+            std::bit_ceil(MAX_LINK_THROUGHPUT)
+        >{};
+        auto received_context = ReceivedUdpPacket{envelope_buffer};
 
-        ssize_t result = ::recvmsg(this->open_socket, &message_header, 0);
+        ssize_t result = ::recvmsg(
+            this->open_socket,
+            &received_context.message_header,
+            0
+        );
 
         // TODO: proper abstraction for receive_message result.
         std::cout << std::format(
-            "Received message over UDP with the following result: {}\n",
-            std::to_string(result)
+            "Received message ({}) over UDP with the following error: {}\n",
+            std::to_string(result),
+            std::to_string(errno)
         );
         return std::nullopt;
+    }
+
+    void UdpLink::attach_to(LinkPoller& poller, LinkListener& listener) {}
+
+    void UdpLink::detach() {}
+
+    constexpr std::size_t UdpLink::max_payload() const {
+        // TODO: implement dynamic by-connection packet size expansion (ping
+        // connection with large packet, expand if ACK received).
+        return SAFE_LINK_THROUGHPUT;
+    }
+
+    const common::NetworkEndpoint& UdpLink::local_endpoint() const {
+        return this->ref_endpoint;
     }
 
     DualAddress UdpLink::build_dual_address(
@@ -79,8 +104,9 @@ namespace rudp::platform::io {
 
             address.container.ipv4.sin_family = AF_INET;
             address.container.ipv4.sin_port = htons(ipv4_endpoint->port);
-            address.container.ipv4.sin_addr =
-                std::bit_cast<in_addr>(ipv4_endpoint->address_bytes);
+            address.container.ipv4.sin_addr = std::bit_cast<in_addr>(
+                ipv4_endpoint->address_bytes
+            );
 #if defined(__APPLE__) || defined(__FreeBSD__)
             address.container.ipv4.sin_len = sizeof(sockaddr_in);
 #endif
@@ -90,8 +116,9 @@ namespace rudp::platform::io {
 
             address.container.ipv6.sin6_family = AF_INET6;
             address.container.ipv6.sin6_port = htons(ipv6_endpoint->port);
-            address.container.ipv6.sin6_addr =
-                std::bit_cast<in6_addr>(ipv6_endpoint->address_bytes);
+            address.container.ipv6.sin6_addr = std::bit_cast<in6_addr>(
+                ipv6_endpoint->address_bytes
+            );
 #if defined(__APPLE__) || defined(__FreeBSD__)
             address.container.ipv6.sin6_len = sizeof(sockaddr_in6);
 #endif
@@ -107,7 +134,7 @@ namespace rudp::platform::io {
         return std::move(address);
     }
 
-    msghdr UdpLink::build_message_header(
+    msghdr UdpLink::build_send_header(
         DualAddress& address,
         const common::AnonymousEnvelopeSet& messages
     ) {
@@ -133,7 +160,7 @@ namespace rudp::platform::io {
             .msg_name = &address.container.address,
             .msg_namelen = address.length,
             .msg_iov = iovectors.data(),
-            .msg_iovlen = messages.size(),
+            .msg_iovlen = static_cast<int>(messages.size()),
             .msg_controllen = 0,
             .msg_flags = 0,
         };
@@ -155,7 +182,6 @@ namespace rudp::platform::io {
                     error_code,
                     "Implementation error occured"
                 );
-            case EINVAL:
             case EMFILE:
                 throw exceptions::IoLimitException(
                     error_code,
@@ -174,7 +200,8 @@ namespace rudp::platform::io {
             default:
                 throw exceptions::IoException(
                     error_code,
-                    "Anonymous exception occured."
+                    "Anonymous exception occured.",
+                    "See code implementations"
                 );
         }
     }

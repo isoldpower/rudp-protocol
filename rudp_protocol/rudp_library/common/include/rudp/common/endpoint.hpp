@@ -16,8 +16,9 @@ namespace rudp::common {
     struct NetworkEndpointBase {
     public:
         static constexpr AddressFamily family = Family;
-        static constexpr std::size_t address_size =
-            static_cast<std::size_t>(Family);
+        static constexpr std::size_t address_size = static_cast<std::size_t>(
+            Family
+        );
 
         std::array<uint8_t, address_size> address_bytes{};
         uint16_t port = 0;
@@ -42,7 +43,7 @@ namespace rudp::common {
             requires(Family == AddressFamily::IPv4)
         {
             return NetworkEndpointBase<Family>{
-                .address = {one, two, three, four},
+                .address_bytes = {one, two, three, four},
                 .port = port
             };
         }
