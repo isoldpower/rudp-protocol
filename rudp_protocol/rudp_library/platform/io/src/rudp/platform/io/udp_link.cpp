@@ -1,6 +1,9 @@
 #include <netinet/in.h>
 
+#include <array>
+#include <bit>
 #include <cstddef>
+#include <iostream>
 #include <rudp/platform/io/exceptions/socket_exceptions.hpp>
 #include <rudp/platform/io/exceptions/udp_exceptions.hpp>
 #include <rudp/platform/io/udp_link.hpp>
@@ -9,12 +12,14 @@ namespace rudp::platform::io {
 
     UdpLink::UdpLink(const common::NetworkEndpoint& local)
         : ref_endpoint(local) {
-        // TODO: Make socket non-blocking (fcntl(fd, F_SETFL, O_NONBLOCK)) when
-        // the lifecycle is implemented.
-        // TODO: Investigate on cross-format IP connections (can IPv4 connect to
-        // IPv6 server link?).
         this->open_socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (this->open_socket < 0) {
+            std::cout << "socket\n";
+            this->throw_socket_error(errno);
+        }
+
+        if (!this->modify_socket_nonblock(this->open_socket)) {
+            std::cout << "modify\n";
             this->throw_socket_error(errno);
         }
 
@@ -25,6 +30,7 @@ namespace rudp::platform::io {
             this->local_binded.length
         );
         if (bind_result < 0) {
+            std::cout << "binding\n";
             this->throw_socket_error(errno);
         }
     }
@@ -39,7 +45,7 @@ namespace rudp::platform::io {
         : open_socket(std::exchange(other.open_socket, -1))
         , ref_endpoint(other.local_endpoint()) {}
 
-    void UdpLink::send_message(
+    SendResult UdpLink::send_message(
         const common::NetworkEndpoint& destination,
         const common::AnonymousEnvelopeSet& messages
     ) {
@@ -50,12 +56,9 @@ namespace rudp::platform::io {
         );
 
         ssize_t result = ::sendmsg(this->open_socket, &message_header, 0);
-
-        // TODO: proper abstraction for send_message result.
-        std::cout << std::format(
-            "Sent message over UDP with the following result: {}\n",
-            std::to_string(result)
-        );
+        return SendResult{
+            .status = result > 0 ? SendStatus::Sent : SendStatus::Failed,
+        };
     }
 
     std::optional<ReceivedPacket> UdpLink::try_receive() {
@@ -71,13 +74,20 @@ namespace rudp::platform::io {
             0
         );
 
-        // TODO: proper abstraction for receive_message result.
-        std::cout << std::format(
-            "Received message ({}) over UDP with the following error: {}\n",
-            std::to_string(result),
-            std::to_string(errno)
-        );
-        return std::nullopt;
+        if (result < 0) {
+            return std::nullopt;
+        }
+
+        std::size_t bytes_received = static_cast<std::size_t>(result);
+        return std::optional<ReceivedPacket>({
+            .data =
+                std::span<const std::byte>{
+                    envelope_buffer.data(),
+                    bytes_received,
+                },
+            .sender = this->build_endpoint(received_context.sender),
+            .receiver = this->ref_endpoint,
+        });
     }
 
     void UdpLink::attach_to(LinkPoller& poller, LinkListener& listener) {}
@@ -92,6 +102,33 @@ namespace rudp::platform::io {
 
     const common::NetworkEndpoint& UdpLink::local_endpoint() const {
         return this->ref_endpoint;
+    }
+
+    common::NetworkEndpoint UdpLink::build_endpoint(
+        const DualAddress& address
+    ) {
+        if (address.container.storage.ss_family == AF_INET) {
+            sockaddr_in reference_addr = address.container.ipv4;
+
+            return common::NetworkEndpoint(
+                common::IPv4Endpoint{
+                    .address_bytes = std::bit_cast<
+                        decltype(common::IPv4Endpoint::address_bytes)
+                    >(reference_addr.sin_addr.s_addr),
+                    .port = ntohs(reference_addr.sin_port),
+                }
+            );
+        }
+
+        sockaddr_in6 reference_addr = address.container.ipv6;
+        return common::NetworkEndpoint(
+            common::IPv6Endpoint{
+                .address_bytes = std::bit_cast<
+                    decltype(common::IPv6Endpoint::address_bytes)
+                >(reference_addr.sin6_addr),
+                .port = ntohs(reference_addr.sin6_port),
+            }
+        );
     }
 
     DualAddress UdpLink::build_dual_address(
@@ -164,6 +201,24 @@ namespace rudp::platform::io {
             .msg_controllen = 0,
             .msg_flags = 0,
         };
+    }
+
+    bool UdpLink::modify_socket_nonblock(SocketType socket_fd) {
+        if (socket_fd < 0) {
+            return false;
+        }
+
+#ifdef _WIN32
+        u_long mode = 1;
+        return ioctlsocket(socket_fd, FIONBIO, &mode);
+#else
+        int flags = ::fcntl(socket_fd, F_GETFL, 0);
+        if (flags < 0) {
+            return false;
+        } else {
+            return ::fcntl(socket_fd, F_SETFL, flags | O_NONBLOCK) >= 0;
+        }
+#endif
     }
 
     void UdpLink::throw_socket_error(int error_code) {

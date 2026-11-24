@@ -1,9 +1,11 @@
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <rudp/common/endpoint.hpp>
 #include <rudp/platform/io/link.hpp>
 #include <rudp/platform/io/udp_link.hpp>
 #include <string>
+#include <thread>
 
 using namespace rudp::platform::io;
 using namespace rudp::common;
@@ -47,5 +49,22 @@ void start_listening() {
     auto receive_link = std::make_unique<UdpLink>(
         IPv4Endpoint::server_endpoint(SERVER_PORT)
     );
-    receive_link->try_receive();
+
+    std::size_t ticks = 0;
+    std::optional<ReceivedPacket> receive_result{};
+    do {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        receive_result = receive_link->try_receive();
+        ticks++;
+    } while (!receive_result.has_value() && ticks < 1000);
+
+    if (receive_result.has_value()) {
+        auto message_data = receive_result.value().data;
+        auto message_string = std::string_view(
+            reinterpret_cast<const char*>(message_data.data()),
+            message_data.size()
+        );
+
+        std::cout << message_string << std::endl;
+    }
 }

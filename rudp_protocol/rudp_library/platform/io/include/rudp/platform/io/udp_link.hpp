@@ -63,7 +63,7 @@ namespace rudp::platform::io {
         UdpLink(UdpLink&& other) noexcept;
         UdpLink& operator=(UdpLink&&) = delete;
 
-        void send_message(
+        SendResult send_message(
             const common::NetworkEndpoint& destination,
             const common::AnonymousEnvelopeSet& messages
         ) override;
@@ -76,11 +76,14 @@ namespace rudp::platform::io {
         const common::NetworkEndpoint& local_endpoint() const override;
 
     private:
-        int open_socket;
+        SocketType open_socket;
         DualAddress local_binded;
         const common::NetworkEndpoint& ref_endpoint;
 
+        bool modify_socket_nonblock(SocketType target_socket);
         void throw_socket_error(int error_code);
+
+        common::NetworkEndpoint build_endpoint(const DualAddress& address);
         DualAddress build_dual_address(const common::NetworkEndpoint& endpoint);
         msghdr build_send_header(
             DualAddress& address,

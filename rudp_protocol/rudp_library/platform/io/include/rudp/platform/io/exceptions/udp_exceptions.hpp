@@ -12,9 +12,7 @@ namespace rudp::platform::io::exceptions {
 
     class UdpException : public std::runtime_error {
     public:
-        UdpException(UdpExceptionCode error_code, const std::string& message)
-            : std::runtime_error(message)
-            , error_code(error_code) {}
+        UdpException(UdpExceptionCode error_code, const std::string& message);
 
     private:
         UdpExceptionCode error_code;
@@ -22,7 +20,6 @@ namespace rudp::platform::io::exceptions {
 
     class UdpUnknownAddressException : public UdpException {
     public:
-        UdpUnknownAddressException(const std::string& message)
-            : UdpException(UdpExceptionCode::UNKNOWN_ADDRESS_TYPE, message) {}
+        UdpUnknownAddressException(const std::string& message);
     };
 }  // namespace rudp::platform::io::exceptions

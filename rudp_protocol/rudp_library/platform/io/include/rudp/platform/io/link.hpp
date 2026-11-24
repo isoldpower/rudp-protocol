@@ -6,6 +6,15 @@
 #include <rudp/common/envelope.hpp>
 #include <rudp/common/time.hpp>
 
+#ifdef _WIN32
+#include <winsock2.h>
+using SocketType = SOCKET;
+#else
+#include <fcntl.h>
+#include <unistd.h>
+using SocketType = int;
+#endif
+
 namespace rudp::platform::io {
 
     class LinkListener;
@@ -18,6 +27,24 @@ namespace rudp::platform::io {
         common::AnonymousEnvelope data;
         common::NetworkEndpoint sender;
         common::NetworkEndpoint receiver;
+    };
+
+    enum class SendStatus : uint8_t {
+        Sent,
+        WouldBlock,
+        PeerUnreachable,
+        MessageTooLarge,
+        Failed,
+    };
+
+    struct SendResult {
+    public:
+        SendStatus status;
+        std::error_code error;
+
+        bool ok() const {
+            return this->status == SendStatus::Sent;
+        }
     };
 
     struct ExposedNetworkLink {
@@ -57,7 +84,7 @@ namespace rudp::platform::io {
     public:
         virtual ~NetworkLink() = default;
 
-        virtual void send_message(
+        virtual SendResult send_message(
             const common::NetworkEndpoint& destination,
             const common::AnonymousEnvelopeSet& message
         ) = 0;

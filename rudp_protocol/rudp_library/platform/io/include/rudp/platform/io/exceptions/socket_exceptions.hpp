@@ -1,6 +1,5 @@
 #pragma once
 
-#include <iostream>
 #include <string>
 
 namespace rudp::platform::io::exceptions {
@@ -11,30 +10,11 @@ namespace rudp::platform::io::exceptions {
             int status_code,
             const std::string& message,
             const std::string& docs_url
-        )
-            : std::runtime_error(message)
-            , status_code(status_code)
-            , docs_url(docs_url) {
-            this->coded_message = std::format(
-                "{} {}: {}\n\t See details at: {}",
-                "ERROR",
-                std::to_string(status_code),
-                message,
-                docs_url
-            );
-        }
+        );
 
-        int get_status_code() const noexcept {
-            return status_code;
-        }
-
-        virtual std::string get_manual_reference() const noexcept {
-            return this->docs_url;
-        }
-
-        const char* what() const noexcept override {
-            return coded_message.c_str();
-        }
+        int get_status_code() const noexcept;
+        virtual std::string get_manual_reference() const noexcept;
+        const char* what() const noexcept override;
 
     private:
         int status_code;
@@ -44,38 +24,21 @@ namespace rudp::platform::io::exceptions {
 
     class IoPermissionException : public IoException {
     public:
-        IoPermissionException(int status_code, const std::string& message)
-            : IoException(
-                  status_code,
-                  message,
-                  "https://man7.org/linux/man-pages/man2/socket.2.html"
-              ) {}
+        IoPermissionException(int status_code, const std::string& message);
     };
 
     class IoInternalException : public IoException {
     public:
-        IoInternalException(int status_code, const std::string& message)
-            : IoException(status_code, message, "Code implementations") {}
+        IoInternalException(int status_code, const std::string& message);
     };
 
     class IoLimitException : public IoException {
     public:
-        IoLimitException(int status_code, const std::string& message)
-            : IoException(
-                  status_code,
-                  message,
-                  "https://www.kernel.org/doc/html/latest/admin-guide/sysctl/"
-                  "fs.html#file-max-file-nr"
-              ) {}
+        IoLimitException(int status_code, const std::string& message);
     };
 
     class IoMemoryException : public IoException {
     public:
-        IoMemoryException(int status_code, const std::string& message)
-            : IoException(
-                  status_code,
-                  message,
-                  "https://man7.org/linux/man-pages/man2/socket.2.html"
-              ) {}
+        IoMemoryException(int status_code, const std::string& message);
     };
 }  // namespace rudp::platform::io::exceptions
