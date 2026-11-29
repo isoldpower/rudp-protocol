@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 
 namespace rudp::common {
 
@@ -18,7 +19,21 @@ namespace rudp::common {
 
     constexpr TimePoint from_microseconds(std::uint64_t microseconds_count) {
         return TimePoint{std::chrono::duration_cast<Clock::duration>(
-            Duration{microseconds_count}
+           Duration{microseconds_count}
         )};
+    }
+
+    constexpr std::timespec to_timespec(Duration duration) {
+        auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+           duration
+        );
+        auto nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(
+           duration - seconds
+        );
+
+        return std::timespec{
+           .tv_sec = static_cast<std::time_t>(seconds.count()),
+           .tv_nsec = static_cast<long>(nanoseconds.count())
+        };
     }
 }  // namespace rudp::common

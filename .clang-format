@@ -12,13 +12,23 @@ ConstructorInitializerIndentWidth: 4
 AlignAfterOpenBracket: BlockIndent
 BinPackParameters: OnePerLine
 AllowAllParametersOfDeclarationOnNextLine: false
-ContinuationIndentWidth: 4
+ContinuationIndentWidth: 3
 BinPackArguments: false
 AllowAllArgumentsOnNextLine: false
 BreakAfterReturnType: Automatic
 PenaltyReturnTypeOnItsOwnLine: 1000
 PenaltyBreakAssignment: 1000
 PenaltyBreakScopeResolution: 1000
+
+# if-else specific options
+BreakAfterOpenBracketIf: true
+BreakBeforeCloseBracketIf: true
+BreakAfterOpenBracketFunction: true
+BreakBeforeCloseBracketFunction: true
+BreakAfterOpenBracketLoop: true
+BreakBeforeCloseBracketLoop: true
+BreakAfterOpenBracketSwitch: true
+BreakBeforeCloseBracketSwitch: true
 
 # Important for multi-line template arguments 
 BreakBeforeTemplateCloser: true

@@ -2,14 +2,14 @@
 
 #include <string>
 
-namespace rudp::platform::io::exceptions {
+namespace rudp::platform::io {
 
     class IoException : public std::runtime_error {
     public:
         IoException(
-            int status_code,
-            const std::string& message,
-            const std::string& docs_url
+           int status_code,
+           const std::string& message,
+           const std::string& docs_url
         );
 
         int get_status_code() const noexcept;
@@ -41,4 +41,22 @@ namespace rudp::platform::io::exceptions {
     public:
         IoMemoryException(int status_code, const std::string& message);
     };
-}  // namespace rudp::platform::io::exceptions
+
+    class SocketException : public std::runtime_error {
+    public:
+        SocketException(uint8_t error_code, const std::string& message);
+
+    private:
+        std::string coded_message;
+        uint8_t error_code;
+    };
+
+    class PollerException : public std::runtime_error {
+    public:
+        PollerException(uint8_t error_code, const std::string& message);
+
+    private:
+        std::string coded_message;
+        uint8_t error_code;
+    };
+}  // namespace rudp::platform::io
