@@ -6,13 +6,6 @@
 
 namespace rudp::platform::io {
 
-    class LinkPoller;
-    class LinkListener;
-
-}  // namespace rudp::platform::io
-
-namespace rudp::platform::io {
-
     enum class SendStatus : uint8_t {
         Sent,
         WouldBlock,
@@ -32,10 +25,10 @@ namespace rudp::platform::io {
     };
 
     enum class ReceiveStatus : uint8_t {
-        Received,
-        Empty,
-        Busy,
-        Closed,
+        Received = 0,
+        Empty = 1,
+        Busy = 2,
+        Closed = 3,
     };
 
     struct ReceivedPacket {
@@ -56,11 +49,15 @@ namespace rudp::platform::io {
         }
     };
 
+    using NativeHandle = std::intptr_t;
     using LinkId = std::intptr_t;
+
+    constexpr NativeHandle invalid_handle = -1;
 
     class NetworkLink {
     public:
         virtual ~NetworkLink() = default;
+        NetworkLink() = default;
 
         virtual SendResult send_message(
            const common::NetworkEndpoint& destination,
@@ -68,11 +65,13 @@ namespace rudp::platform::io {
         ) = 0;
         virtual ReceiveResult try_receive() = 0;
 
-        virtual void attach_to(LinkPoller& poller, LinkListener& listener) = 0;
-        virtual void detach() = 0;
-
-        virtual LinkId identifier() const = 0;
         virtual constexpr std::size_t max_payload() const = 0;
         virtual const common::NetworkEndpoint& local_endpoint() const = 0;
+
+    private:
+        virtual NativeHandle native_handle() const {
+            return invalid_handle;
+        }
+        friend class LinkPoller;
     };
 }  // namespace rudp::platform::io

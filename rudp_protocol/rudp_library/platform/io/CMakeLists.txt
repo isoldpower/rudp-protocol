@@ -21,6 +21,8 @@ else()
     # Native-shared implementation files.
     target_sources(rudp_io PRIVATE
         src/link/base/socket_link.cpp
+        src/link/udp_link.cpp
+        src/link/raw_ip_link.cpp
         src/sys/native_socket_types.cpp
         src/sys/socket_sys.cpp)
 
@@ -31,10 +33,11 @@ else()
             src/poller/wsapoll_poller.cpp)
 
         target_link_libraries(rudp_io PRIVATE ws2_32)
-    elseif(APPLE or CMAKE_SYSTEM_NAME MATCHES "BSD")
+    elseif(APPLE OR CMAKE_SYSTEM_NAME MATCHES "BSD")
         # Apple and BSD-driven OS linkage process.
         target_sources(rudp_io PRIVATE
             src/sys/posix/socket_sys_posix.cpp
+            src/sys/posix/socket_types.cpp
             src/poller/kqueue_poller.cpp)
     else()
         # Linux-specific linkage process.

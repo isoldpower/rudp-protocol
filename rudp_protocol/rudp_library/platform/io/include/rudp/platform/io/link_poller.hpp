@@ -1,11 +1,8 @@
 #pragma once
 
 #include <rudp/common/time.hpp>
+#include <rudp/platform/io/network_link.hpp>
 #include <system_error>
-
-namespace rudp::platform::io {
-    class NetworkLink;
-}  // namespace rudp::platform::io
 
 namespace rudp::platform::io {
 
@@ -52,5 +49,10 @@ namespace rudp::platform::io {
         virtual void remove_from_bus(NetworkLink& link) = 0;
         virtual void wait(std::optional<common::Duration> timeout) = 0;
         virtual void wake() = 0;
+
+    protected:
+        LinkId resolve_handle(NetworkLink& link) {
+            return link.native_handle();
+        }
     };
 }  // namespace rudp::platform::io

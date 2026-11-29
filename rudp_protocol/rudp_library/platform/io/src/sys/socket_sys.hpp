@@ -102,6 +102,11 @@ namespace rudp::platform::io::sys {
         Socket() = delete;
         ~Socket();
 
+        Socket(Socket&& other) noexcept;
+        Socket& operator=(Socket&& other) noexcept;
+        Socket(const Socket&) = delete;
+        Socket& operator=(const Socket&) = delete;
+
         static Socket open_udp_socket(common::AddressFamily family);
         static Socket open_raw_socket(common::AddressFamily family);
 
@@ -112,12 +117,15 @@ namespace rudp::platform::io::sys {
         );
         SocketReceiveResult receive_on_socket();
 
+        void close_if_open();
+
+        [[nodiscard]] NativeHandle get_handle() const;
         [[nodiscard]] std::optional<common::IPEndpoint> get_local() const;
         [[nodiscard]] bool binded() const;
 
     private:
-        const SocketKind kind;
-        const common::AddressFamily family;
+        SocketKind kind;
+        common::AddressFamily family;
         NativeHandle socket_handle = invalid_handle;
 
         std::optional<common::IPEndpoint> local;

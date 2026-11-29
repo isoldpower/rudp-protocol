@@ -93,13 +93,9 @@ namespace rudp::platform::io::sys {
     UDPPacketInterpreter::UDPPacketInterpreter(common::AddressFamily family)
         : PacketInterpreter(family) {}
 
-    std::optional<ResolvedSocketPacket> UDPPacketInterpreter::resolve_buffer(
-       int bytes_received
+    ResolvedSocketPacket UDPPacketInterpreter::resolve_buffer(
+       std::size_t bytes_received
     ) const {
-        if (bytes_received < 0) {
-            return std::nullopt;
-        }
-
         return ResolvedSocketPacket{
            .header_bytes = common::AnonymousEnvelope{},
            .body_bytes = common::enclose_in_envelope(
@@ -112,13 +108,9 @@ namespace rudp::platform::io::sys {
     RawPacketInterpreter::RawPacketInterpreter(common::AddressFamily family)
         : PacketInterpreter(family) {}
 
-    std::optional<ResolvedSocketPacket> RawPacketInterpreter::resolve_buffer(
-       int bytes_received
+    ResolvedSocketPacket RawPacketInterpreter::resolve_buffer(
+       std::size_t bytes_received
     ) const {
-        if (bytes_received < 0) {
-            return std::nullopt;
-        }
-
         const std::size_t header_size = this->get_header_length();
         return ResolvedSocketPacket{
            .header_bytes = common::enclose_in_envelope(

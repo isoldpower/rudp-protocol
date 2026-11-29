@@ -23,14 +23,14 @@ namespace rudp::common {
     public:
         static constexpr AddressFamily family = Family;
         static constexpr std::size_t address_size = static_cast<std::size_t>(
-            Family
+           Family
         );
 
         std::array<uint8_t, address_size> address_bytes{};
         uint16_t port = 0;
 
         static constexpr IPEndpointBase<Family> server_endpoint(
-            std::uint16_t port
+           std::uint16_t port
         ) {
             return IPEndpointBase<Family>{.port = port};
         }
@@ -40,17 +40,17 @@ namespace rudp::common {
         }
 
         static constexpr IPEndpointBase<Family> from_octets(
-            std::uint8_t one,
-            std::uint8_t two,
-            std::uint8_t three,
-            std::uint8_t four,
-            std::uint16_t port
+           std::uint8_t one,
+           std::uint8_t two,
+           std::uint8_t three,
+           std::uint8_t four,
+           std::uint16_t port
         )
             requires(Family == AddressFamily::IPv4)
         {
             return IPEndpointBase<Family>{
-                .address_bytes = {one, two, three, four},
-                .port = port
+               .address_bytes = {one, two, three, four},
+               .port = port
             };
         }
 
@@ -86,6 +86,10 @@ namespace rudp::common {
         }
         const IPv6Endpoint* as_ipv6() const {
             return std::get_if<IPv6Endpoint>(&real_value);
+        }
+
+        AddressFamily get_family() const {
+            return this->is_ipv4() ? AddressFamily::IPv4 : AddressFamily::IPv6;
         }
 
         std::uint16_t port() const {
@@ -151,7 +155,7 @@ namespace rudp::common {
 template <rudp::common::AddressFamily Family>
 struct std::hash<rudp::common::IPEndpointBase<Family>> {
     size_t operator()(
-        const rudp::common::IPEndpointBase<Family>& endpoint
+       const rudp::common::IPEndpointBase<Family>& endpoint
     ) const noexcept {
         std::size_t family_hash = static_cast<std::size_t>(endpoint.family);
         std::size_t port_hash = std::hash<uint16_t>{}(endpoint.port);
@@ -173,11 +177,11 @@ struct std::hash<rudp::common::IPEndpointBase<Family>> {
 template <>
 struct std::hash<rudp::common::IPEndpoint> {
     std::size_t operator()(
-        const rudp::common::IPEndpoint& endpoint
+       const rudp::common::IPEndpoint& endpoint
     ) const noexcept {
         auto visitor_hash = [](const auto& inner_endpoint) {
             return std::hash<std::remove_cvref_t<decltype(inner_endpoint)>>{}(
-                inner_endpoint
+               inner_endpoint
             );
         };
 
@@ -188,7 +192,7 @@ struct std::hash<rudp::common::IPEndpoint> {
 template <>
 struct std::hash<rudp::common::SessionEndpoint> {
     std::size_t operator()(
-        const rudp::common::SessionEndpoint& endpoint
+       const rudp::common::SessionEndpoint& endpoint
     ) const noexcept {
         return std::hash<std::uint64_t>{}(endpoint.id);
     }
@@ -197,11 +201,11 @@ struct std::hash<rudp::common::SessionEndpoint> {
 template <>
 struct std::hash<rudp::common::NetworkEndpoint> {
     std::size_t operator()(
-        const rudp::common::NetworkEndpoint& endpoint
+       const rudp::common::NetworkEndpoint& endpoint
     ) const noexcept {
         auto visitor_hash = [](const auto& inner_endpoint) {
             return std::hash<std::remove_cvref_t<decltype(inner_endpoint)>>{}(
-                inner_endpoint
+               inner_endpoint
             );
         };
 

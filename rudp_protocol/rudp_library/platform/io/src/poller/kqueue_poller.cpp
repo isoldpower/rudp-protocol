@@ -87,7 +87,7 @@ namespace rudp::platform::io::detail {
            LinkListener& listener
         ) {
             auto [iterator, success] = this->registrar_map.emplace(
-               link.identifier(),
+               this->resolve_handle(link),
                RegisteredEvent(RegisteredEvent::from_listener({listener, link}))
             );
 
@@ -122,7 +122,7 @@ namespace rudp::platform::io::detail {
         }
 
         void KqueuePoller::remove_from_bus(NetworkLink& link) {
-            auto identifier = link.identifier();
+            auto identifier = this->resolve_handle(link);
             auto iterator = this->registrar_map.find(identifier);
             if (iterator == this->registrar_map.end()) {
                 throw PollerException(

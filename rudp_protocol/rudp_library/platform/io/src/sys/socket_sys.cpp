@@ -47,4 +47,31 @@ namespace rudp::platform::io::sys {
     const SocketPacket* SocketReceiveResult::as_data() const {
         return std::get_if<SocketPacket>(&this->packet);
     }
+
+    Socket::Socket(Socket&& other) noexcept
+        : socket_handle(std::exchange(other.socket_handle, invalid_handle))
+        , kind(other.kind)
+        , family(other.family)
+        , local(std::move(other.local))
+        , interpreter(std::move(other.interpreter)) {}
+
+    Socket& Socket::operator=(Socket&& other) noexcept {
+        if (this != &other) {
+            this->close_if_open();
+            this->socket_handle = std::exchange(
+               other.socket_handle,
+               invalid_handle
+            );
+            this->kind = other.kind;
+            this->family = other.family;
+            this->local = std::move(other.local);
+            this->interpreter = std::move(other.interpreter);
+        }
+
+        return *this;
+    }
+
+    Socket::~Socket() {
+        this->close_if_open();
+    }
 }  // namespace rudp::platform::io::sys

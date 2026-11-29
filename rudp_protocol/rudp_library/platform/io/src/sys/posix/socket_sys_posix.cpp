@@ -87,10 +87,6 @@ namespace rudp::platform::io::sys {
         }
     }
 
-    Socket::~Socket() {
-        ::close(fd(this->socket_handle));
-    }
-
     void Socket::bind_socket(const common::IPEndpoint& local_endpoint) {
         if (this->local.has_value()) {
             throw SocketException(
@@ -199,6 +195,12 @@ namespace rudp::platform::io::sys {
         );
     };
 
+    void Socket::close_if_open() {
+        if (this->socket_handle != invalid_handle) {
+            ::close(fd(this->socket_handle));
+        }
+    }
+
     std::optional<common::IPEndpoint> Socket::get_local() const {
         return this->local;
     }
@@ -207,6 +209,10 @@ namespace rudp::platform::io::sys {
         return (
            this->local.has_value() && this->socket_handle != invalid_handle
         );
+    }
+
+    NativeHandle Socket::get_handle() const {
+        return this->socket_handle;
     }
 
 }  // namespace rudp::platform::io::sys

@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 
+#include <rudp/common/envelope.hpp>
 #include <rudp/platform/io/exceptions.hpp>
 #include <span>
 
