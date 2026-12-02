@@ -8,29 +8,31 @@ target_include_directories(rudp_io
 
 # Common files related to all platforms.
 target_sources(rudp_io PRIVATE
-    src/exceptions.cpp)
+    src/exceptions.cpp
+    src/link_poller.cpp
+    src/poller/poller_types.cpp)
 
 if (EMSCRIPTEN)
     # WebAssembly-specific linkage process.
     target_sources(rudp_io PRIVATE
+        src/poller/browser/browser_poller.cpp
         src/link/base/web_link.cpp
         src/link/webrtc_link.cpp
-        src/link/webtransport_link.cpp
-        src/poller/browser_poller.cpp)
+        src/link/webtransport_link.cpp)
 else()
     # Native-shared implementation files.
     target_sources(rudp_io PRIVATE
         src/link/base/socket_link.cpp
         src/link/udp_link.cpp
         src/link/raw_ip_link.cpp
-        src/sys/native_socket_types.cpp
+        src/sys/xplatform/native_socket_types.cpp
         src/sys/socket_sys.cpp)
 
     if(WIN32)
         # Windows-specific linkage process.
         target_sources(rudp_io PRIVATE
             src/sys/windows/socket_sys_windows.cpp
-            src/poller/wsapoll_poller.cpp)
+            src/poller/windows/wsapoll_poller.cpp)
 
         target_link_libraries(rudp_io PRIVATE ws2_32)
     elseif(APPLE OR CMAKE_SYSTEM_NAME MATCHES "BSD")
@@ -38,12 +40,12 @@ else()
         target_sources(rudp_io PRIVATE
             src/sys/posix/socket_sys_posix.cpp
             src/sys/posix/socket_types.cpp
-            src/poller/kqueue_poller.cpp)
+            src/poller/freebsd/kqueue_poller.cpp)
     else()
         # Linux-specific linkage process.
         target_soruces(rudp_io PRIVATE
             src/sys/posix/socket_sys_posix.cpp
-            src/poller/epoll_poller.cpp)
+            src/poller/linux/epoll_poller.cpp)
     endif()
 endif()
 

@@ -5,7 +5,7 @@
 #include <rudp/common/endpoint.hpp>
 #include <rudp/common/envelope.hpp>
 
-#include "./socket_sys.hpp"
+#include "../socket_sys.hpp"
 
 #if defined(_WIN32)
 #include <winsock2.h>
@@ -40,11 +40,6 @@ namespace rudp::platform::io::sys {
         common::IPEndpoint to_ip_endpoint() const;
     };
 
-    std::unique_ptr<PacketInterpreter> build_interpreter(
-       SocketKind socket_kind,
-       common::AddressFamily family
-    );
-
     class UDPPacketInterpreter : public PacketInterpreter {
     public:
         UDPPacketInterpreter(common::AddressFamily family);
@@ -65,4 +60,10 @@ namespace rudp::platform::io::sys {
     private:
         std::size_t get_header_length() const;
     };
+
+    std::unique_ptr<PacketInterpreter> build_interpreter(
+       SocketKind socket_kind,
+       common::AddressFamily family
+    ) noexcept;
+
 }  // namespace rudp::platform::io::sys

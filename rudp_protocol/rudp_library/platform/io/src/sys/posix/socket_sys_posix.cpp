@@ -1,43 +1,84 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#include <format>
 #include <rudp/platform/io/exceptions.hpp>
 
-#include "../native_socket_types.hpp"
 #include "../socket_sys.hpp"
+#include "../xplatform/native_socket_types.hpp"
 #include "./socket_types.hpp"
 
 namespace rudp::platform::io::sys {
 
-    namespace {
-        SocketErrorCode open_socket_error_code() {
-            return (errno == EPERM || errno == EACCES)
-                      ? SocketErrorCode::PERMISSION_DENIED
-                      : SocketErrorCode::FAILED_OPEN_SOCKET;
-        }
-
-        SocketErrorCode send_error_code() {
-            switch (errno) {
-                case EPERM:
-                    return SocketErrorCode::PERMISSION_DENIED;
-                default:
-                    return SocketErrorCode::SOCKET_CANT_SEND;
-            }
-        }
-
+    namespace detail {
         constexpr int fd(NativeHandle handle) {
             return static_cast<int>(handle);
         }
-    }  // namespace
+
+        constexpr int family_to_proto(common::AddressFamily family) {
+            return family == common::AddressFamily::IPv4 ? AF_INET : AF_INET6;
+        }
+
+        std::unique_ptr<SocketWorker> build_worker(
+           SocketKind kind,
+           int handle
+        ) {
+            if (kind == SocketKind::UDP) {
+                return std::make_unique<UDPSocketWorker>(handle);
+            } else if (kind == SocketKind::Raw) {
+                return std::make_unique<RawSocketWorker>(handle);
+            }
+
+            throw IOException(
+               make_error_code(IOErrorCode::NotImplemented),
+               "Failed to create worker for socket that is neither UDP nor Raw"
+            );
+        }
+
+        std::optional<SendErrorCode> errno_to_send_code(int source_errno) {
+            switch (source_errno) {
+                case EAGAIN:
+                    return SendErrorCode::WouldBlock;
+                case EINTR:
+                    return SendErrorCode::Interrupted;
+                case EMSGSIZE:
+                    return SendErrorCode::TooLarge;
+                case EHOSTUNREACH:
+                case ENETUNREACH:
+                case ECONNREFUSED:
+                    return SendErrorCode::PeerUnreachable;
+
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        std::optional<ReceiveErrorCode> errno_to_receive_code(
+           int source_errno
+        ) {
+            switch (source_errno) {
+                case EINTR:
+                    return ReceiveErrorCode::Interrupted;
+                case EMSGSIZE:
+                    return ReceiveErrorCode::TooLarge;
+                case EHOSTUNREACH:
+                case ENETUNREACH:
+                case ECONNREFUSED:
+                    return ReceiveErrorCode::PeerUnreachable;
+
+                default:
+                    return std::nullopt;
+            }
+        }
+
+    }  // namespace detail
 
     Socket Socket::open_udp_socket(common::AddressFamily family) {
-        int address_family = family == common::AddressFamily::IPv4 ? AF_INET
-                                                                   : AF_INET6;
-        int open_socket = ::socket(address_family, SOCK_DGRAM, IPPROTO_UDP);
+        int ip_family = detail::family_to_proto(family);
+        int open_socket = ::socket(ip_family, SOCK_DGRAM, IPPROTO_UDP);
         if (open_socket < 0) {
-            throw SocketException(
-               socket_error_cast(open_socket_error_code()),
+            throw SocketIOException(
+               errno,
+               make_error_code(IOErrorCode::SocketCreate),
                "Error occured while trying to open UDP socket"
             );
         }
@@ -46,17 +87,13 @@ namespace rudp::platform::io::sys {
     }
 
     Socket Socket::open_raw_socket(common::AddressFamily family) {
-        int address_family = family == common::AddressFamily::IPv4 ? AF_INET
-                                                                   : AF_INET6;
-        int open_socket = ::socket(
-           address_family,
-           SOCK_RAW,
-           IPPROTO_EXPERIMENTAL
-        );
+        int ip_family = detail::family_to_proto(family);
+        int open_socket = ::socket(ip_family, SOCK_RAW, IPPROTO_EXPERIMENTAL);
         if (open_socket < 0) {
-            throw SocketException(
-               socket_error_cast(open_socket_error_code()),
-               "Error occured while trying to open Raw IP socket"
+            throw SocketIOException(
+               errno,
+               make_error_code(IOErrorCode::SocketCreate),
+               "Error occured while trying to open Raw socket"
             );
         }
 
@@ -71,115 +108,129 @@ namespace rudp::platform::io::sys {
         : socket_handle(handle)
         , kind(kind)
         , family(family)
-        , local(std::nullopt)
-        , interpreter(build_interpreter(kind, family)) {
-        if (!SocketWorker::modify_socket_nonblock(fd(this->socket_handle))) {
-            int modify_errno = errno;
-            ::close(fd(socket_handle));
-
-            throw SocketException(
-               socket_error_cast(SocketErrorCode::CANT_MODIFY_NONBLOCK),
-               std::format(
-                  "Error while trying to modify open socket flags ({})",
-                  modify_errno
-               )
+        , local(std::nullopt) {
+        try {
+            this->interpreter = build_interpreter(kind, family);
+            SocketWorker::modify_socket_nonblock(
+               detail::fd(this->socket_handle)
             );
+        } catch (...) {
+            this->close_if_open();
+            throw;
         }
     }
 
     void Socket::bind_socket(const common::IPEndpoint& local_endpoint) {
-        if (this->local.has_value()) {
-            throw SocketException(
-               socket_error_cast(SocketErrorCode::SOCKET_IS_BUSY),
-               "Trying to bind the socket that is already occupied by another "
-               "endpoint"
+        if (this->socket_handle == invalid_handle) {
+            throw IOException(
+               make_error_code(IOErrorCode::NotDefined),
+               "Trying to bind OS socket to non-initialized ::Socket"
+            );
+        } else if (this->binded()) {
+            throw IOException(
+               make_error_code(IOErrorCode::SocketBind),
+               "Socket is already binded"
             );
         } else if (
            local_endpoint.is_ipv4() != (family == common::AddressFamily::IPv4)
         ) {
-            throw SocketException(
-               socket_error_cast(SocketErrorCode::SOCKET_AF_MISMATCH),
+            throw IOException(
+               make_error_code(IOErrorCode::SocketBind),
                "Mismatch between Socket's and Endpoint's AddressFamilies"
             );
         }
 
-        std::unique_ptr<SocketWorker> worker;
-        if (this->kind == SocketKind::UDP) {
-            worker = std::make_unique<UDPSocketWorker>(fd(this->socket_handle));
-        } else if (this->kind == SocketKind::Raw) {
-            worker = std::make_unique<RawSocketWorker>(fd(this->socket_handle));
-        }
-
-        DualAddress address = worker->prepare_socket(local_endpoint);
-        ssize_t bind_result = ::bind(
-           fd(this->socket_handle),
-           &address.container.address,
-           address.length
+        std::unique_ptr<SocketWorker> worker = detail::build_worker(
+           this->kind,
+           detail::fd(this->socket_handle)
         );
-        if (bind_result < 0) {
-            throw SocketException(
-               socket_error_cast(SocketErrorCode::FAILED_TO_BIND),
-               std::format(
-                  "Error number {} occured while trying to bind the socket "
-                  "to address",
-                  errno
-               )
+        DualAddress address = worker->prepare_socket(local_endpoint);
+        if (
+           ::bind(
+              detail::fd(this->socket_handle),
+              &address.container.address,
+              address.length
+           ) < 0
+        ) {
+            throw SocketIOException(
+               errno,
+               make_error_code(IOErrorCode::SocketBind),
+               "Failed to bind socket to the address"
             );
+        } else {
+            this->local = local_endpoint;
         }
-
-        this->local = local_endpoint;
     }
 
     SocketSendResult Socket::send_over_socket(
        const common::IPEndpoint& endpoint,
        const common::AnonymousEnvelopeSet& message_pieces
     ) {
-        auto build_result = DualAddress::from_ip_endpoint(endpoint);
-        DualAddress destination_addr = SocketWorker::check_valid_address(
-           build_result
-        );
-
-        SendIPPacket send_packet(destination_addr, message_pieces);
-        ssize_t result = ::sendmsg(
-           fd(this->socket_handle),
-           &send_packet.message_header,
-           0
-        );
-        std::optional<SocketErrorCode> send_error;
-        if (result > 0) {
-            send_error = std::nullopt;
-        } else {
-            send_error = std::optional<SocketErrorCode>{send_error_code()};
-        }
-
-        return SocketSendResult{
-           .is_sent = result > 0,
-           .error_code = send_error
-        };
-    }
-
-    SocketReceiveResult Socket::receive_on_socket() {
-        if (!this->local.has_value()) {
-            return SocketReceiveResult::with_error(
-               SocketErrorCode::MUST_BE_BINDED
+        if (!this->binded()) {
+            throw IOException(
+               make_error_code(IOErrorCode::NotDefined),
+               "Trying to send over unbinded socket"
             );
         }
 
-        auto received_context = ReceivedIPPacket{
-           this->interpreter->get_receiver()
-        };
-        ssize_t result = ::recvmsg(
-           fd(this->socket_handle),
-           &received_context.message_header,
+        DualAddress destination_addr = SocketWorker::check_valid_address(
+           DualAddress::from_ip_endpoint(endpoint)
+        );
+        SendIPPacket send_packet(destination_addr, message_pieces);
+        auto result = ::sendmsg(
+           detail::fd(this->socket_handle),
+           &send_packet.message_header,
            0
         );
 
         if (result < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                return SocketReceiveResult::no_data();
+            if (auto send_code = detail::errno_to_send_code(errno)) {
+                return SocketSendResult::with_error(*send_code);
             } else {
-                return SocketReceiveResult::with_error(
-                   SocketErrorCode::SOCKET_FAILED_RECEIVE
+                throw SocketIOException(
+                   errno,
+                   make_error_code(IOErrorCode::SocketSend),
+                   "Failed to send message over socket"
+                );
+            }
+        }
+
+        return SocketSendResult::with_success(common::Clock::now());
+    }
+
+    SocketReceiveResult Socket::receive_on_socket() {
+        if (!this->binded()) {
+            throw IOException(
+               make_error_code(IOErrorCode::SocketReceive),
+               "Tried receiving message over unbinded socket"
+            );
+        } else if (this->socket_handle == invalid_handle) {
+            throw IOException(
+               make_error_code(IOErrorCode::NotDefined),
+               "Trying to receive on non-initialized ::Socket"
+            );
+        }
+
+        auto received_context = ReceivedIPPacket(
+           this->interpreter->get_receiver()
+        );
+        ssize_t result = ::recvmsg(
+           detail::fd(this->socket_handle),
+           &received_context.message_header,
+           0
+        );
+
+        int recv_error = errno;
+        if (result == 0 || (result < 0 && recv_error == EAGAIN)) {
+            return SocketReceiveResult::no_data();
+        } else if (result < 0) {
+            if (auto result = detail::errno_to_receive_code(recv_error)) {
+                return SocketReceiveResult::with_error(*result);
+            } else {
+                throw SocketIOException(
+                   recv_error,
+                   make_error_code(IOErrorCode::SocketReceive),
+                   "Failed to receive message over socket"
                 );
             }
         }
@@ -197,7 +248,8 @@ namespace rudp::platform::io::sys {
 
     void Socket::close_if_open() {
         if (this->socket_handle != invalid_handle) {
-            ::close(fd(this->socket_handle));
+            ::close(detail::fd(this->socket_handle));
+            this->socket_handle = invalid_handle;
         }
     }
 
@@ -206,9 +258,10 @@ namespace rudp::platform::io::sys {
     }
 
     bool Socket::binded() const {
-        return (
-           this->local.has_value() && this->socket_handle != invalid_handle
-        );
+        bool has_local = this->local.has_value();
+        bool valid_socket = this->socket_handle != invalid_handle;
+
+        return has_local && valid_socket;
     }
 
     NativeHandle Socket::get_handle() const {

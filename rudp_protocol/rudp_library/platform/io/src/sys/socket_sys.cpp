@@ -1,6 +1,7 @@
 #include "./socket_sys.hpp"
 
 namespace rudp::platform::io::sys {
+
     PacketInterpreter::PacketInterpreter(common::AddressFamily family)
         : address_family(family)
         , receive_buffer({}) {}
@@ -9,13 +10,39 @@ namespace rudp::platform::io::sys {
         return this->receive_buffer;
     }
 
+    SocketSendResult::SocketSendResult(const SuccessSend& data)
+        : real_value(data) {}
+    SocketSendResult::SocketSendResult(const ErrorSend& data)
+        : real_value(data) {}
+
+    SocketSendResult SocketSendResult::with_error(SendErrorCode error_code) {
+        return SocketSendResult(ErrorSend{.error_code = error_code});
+    }
+    SocketSendResult SocketSendResult::with_success(common::TimePoint sent_at) {
+        return SocketSendResult(SuccessSend{.sent_at = sent_at});
+    }
+
+    const ErrorSend* SocketSendResult::error() const {
+        return std::get_if<ErrorSend>(&this->real_value);
+    }
+
+    const SuccessSend* SocketSendResult::success() const {
+        return std::get_if<SuccessSend>(&this->real_value);
+    }
+
+    bool SocketSendResult::is_sent() const {
+        auto retrieve_sent = [](auto& result) { return result.is_sent; };
+
+        return std::visit(retrieve_sent, this->real_value);
+    }
+
     SocketReceiveResult::SocketReceiveResult(const SocketPacket& packet)
         : packet(packet) {}
 
     SocketReceiveResult::SocketReceiveResult(SocketPacketNoData)
         : packet(SocketPacketNoData{}) {}
 
-    SocketReceiveResult::SocketReceiveResult(SocketErrorCode error)
+    SocketReceiveResult::SocketReceiveResult(ReceiveErrorCode error)
         : packet(error) {}
 
     SocketReceiveResult SocketReceiveResult::no_data() {
@@ -28,12 +55,14 @@ namespace rudp::platform::io::sys {
         return SocketReceiveResult{packet};
     }
 
-    SocketReceiveResult SocketReceiveResult::with_error(SocketErrorCode error) {
+    SocketReceiveResult SocketReceiveResult::with_error(
+       ReceiveErrorCode error
+    ) {
         return SocketReceiveResult{error};
     }
 
-    std::optional<SocketErrorCode> SocketReceiveResult::error() const {
-        if (auto* e = std::get_if<SocketErrorCode>(&this->packet)) {
+    std::optional<ReceiveErrorCode> SocketReceiveResult::error() const {
+        if (auto* e = std::get_if<ReceiveErrorCode>(&this->packet)) {
             return *e;
         }
 

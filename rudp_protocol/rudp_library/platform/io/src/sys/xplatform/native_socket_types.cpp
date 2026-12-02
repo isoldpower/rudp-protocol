@@ -1,7 +1,7 @@
 #include "./native_socket_types.hpp"
 
 #include <format>
-#include <stdexcept>
+#include <rudp/platform/io/exceptions.hpp>
 
 namespace rudp::platform::io::sys {
 
@@ -70,26 +70,6 @@ namespace rudp::platform::io::sys {
         );
     }
 
-    std::unique_ptr<PacketInterpreter> build_interpreter(
-       SocketKind socket_kind,
-       common::AddressFamily family
-    ) {
-        switch (socket_kind) {
-            case SocketKind::UDP:
-                return std::make_unique<UDPPacketInterpreter>(family);
-            case SocketKind::Raw:
-                return std::make_unique<RawPacketInterpreter>(family);
-
-            default:
-                throw std::logic_error(
-                   std::format(
-                      "Encountered unimplemented socket kind: {}",
-                      static_cast<uint8_t>(socket_kind)
-                   )
-                );
-        }
-    }
-
     UDPPacketInterpreter::UDPPacketInterpreter(common::AddressFamily family)
         : PacketInterpreter(family) {}
 
@@ -140,11 +120,29 @@ namespace rudp::platform::io::sys {
                 return lower_four_bits * 4;
             }
             default: {
-                throw std::logic_error(
-                   "Unknown address family. Could not read its packet "
-                   "structure."
+                throw IOException(
+                   make_error_code(IOErrorCode::NotImplemented),
+                   std::format(
+                      "Unknown to header length parser address family: {}",
+                      common::address_family_verbose(this->address_family)
+                   )
                 );
             }
         };
     }
+
+    std::unique_ptr<PacketInterpreter> build_interpreter(
+       SocketKind socket_kind,
+       common::AddressFamily family
+    ) noexcept {
+        switch (socket_kind) {
+            case SocketKind::UDP:
+                return std::make_unique<UDPPacketInterpreter>(family);
+            case SocketKind::Raw:
+                return std::make_unique<RawPacketInterpreter>(family);
+            default:
+                return nullptr;
+        }
+    }
+
 }  // namespace rudp::platform::io::sys

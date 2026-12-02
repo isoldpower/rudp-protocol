@@ -1,27 +1,37 @@
 #pragma once
 
-#include <cstdint>
+#include <cstddef>
+#include <rudp/platform/io/link_poller.hpp>
+#include <rudp/platform/io/network_link.hpp>
 
 namespace rudp::platform::io {
 
-    enum class PollerErrorCode : uint8_t {
-        NOT_ENOUGH_MEMORY = 0,
-        NO_PERMISSION = 1,
-        IDENTIFIER_MISMATCH = 2,
-        MEMORY_CORRUPTION = 3,
-        CREATE_EVENT_ERROR = 4,
-        NOT_REGISTERED = 5,
-        DELETE_EVENT_ERROR = 6,
-        RECEIVED_ERROR_FLAG = 7,
-        WAIT_FAILED = 8,
-        ALREADY_REGISTERED = 9,
-        WAKE_BIND_FAILED = 10,
-        COULDNT_WAKE = 11,
+    constexpr std::size_t EVENTS_BUFFER_WIDTH = 64;
+    constexpr int WAKE_IDENTIFIER = -99;
 
-        UNKNOWN_ERROR = 255
+    using kevent_t = struct kevent;
+    using timespec_t = struct timespec;
+
+    struct RegisteredEvent {
+    public:
+        LinkListener& reactions;
+        NetworkLink& link;
+
+        static RegisteredEvent from_listener(
+           LinkListener& listener,
+           NetworkLink& link
+        );
     };
 
-    constexpr uint8_t poller_error_cast(PollerErrorCode error_code) {
-        return static_cast<uint8_t>(error_code);
-    }
+    struct PollTimeout {
+    public:
+        std::optional<timespec_t> timeout;
+
+        static PollTimeout from_duration(
+           std::optional<common::Duration> duration
+        );
+
+        [[nodiscard]] timespec_t* get();
+    };
+
 }  // namespace rudp::platform::io

@@ -1,14 +1,14 @@
 # P0 — Bugs, leaks, UB
 
-  1. src/sys/socket_sys.hpp:65 and src/sys/posix/socket_types.hpp:40: PacketInterpreter and SocketWorker have no virtual
+  - [x] src/sys/socket_sys.hpp:65 and src/sys/posix/socket_types.hpp:40: PacketInterpreter and SocketWorker have no virtual
      destructor, yet both are deleted through a base unique_ptr. That's UB (clang -Wdelete-abstract-non-virtual-dtor).
-  2. src/sys/posix/socket_sys_posix.cpp:198: close_if_open() doesn't reset the handle. Calling it and then running the
+  - [x] src/sys/posix/socket_sys_posix.cpp:198: close_if_open() doesn't reset the handle. Calling it and then running the
      destructor closes twice, and the second close may hit an fd the OS has already reused.
-  3. socket_sys_posix.cpp:66-88: the fd leaks if build_interpreter or make_unique throws during member init. Only the
+  - [x] socket_sys_posix.cpp:66-88: the fd leaks if build_interpreter or make_unique throws during member init. Only the
      nonblock-failure path closes it.
-  4. src/poller/kqueue_poller.cpp:72-83: the kqueue fd leaks if add_wake_trigger() throws, because the destructor never
+  - [x] src/poller/kqueue_poller.cpp:72-83: the kqueue fd leaks if add_wake_trigger() throws, because the destructor never
      runs.
-  5. Poller lifetime gap: the registrar holds NetworkLink&. If a link is destroyed without remove_from_bus, that
+  5. Poller lifetime gap: the registrar holds NetworkwLink&. If a link is destroyed without remove_from_bus, that
      reference dangles. Then the fd gets reused, so you get either a false ALREADY_REGISTERED or callbacks into a dead
      link (use-after-free).
   6. kqueue_poller.cpp:145-148: delete_error is captured but never used. errno is read after erase(), which may have

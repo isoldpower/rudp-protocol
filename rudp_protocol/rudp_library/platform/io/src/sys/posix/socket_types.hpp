@@ -6,7 +6,7 @@
 #include <rudp/platform/io/exceptions.hpp>
 #include <span>
 
-#include "../native_socket_types.hpp"
+#include "../xplatform/native_socket_types.hpp"
 
 namespace rudp::platform::io::sys {
 
@@ -40,6 +40,7 @@ namespace rudp::platform::io::sys {
     class SocketWorker {
     public:
         explicit SocketWorker(int socket_handle);
+        virtual ~SocketWorker() = default;
 
         virtual DualAddress prepare_socket(
            const common::IPEndpoint& local_endpoint
@@ -49,7 +50,7 @@ namespace rudp::platform::io::sys {
            std::optional<DualAddress> address
         );
 
-        static bool modify_socket_nonblock(int socket_handle);
+        static void modify_socket_nonblock(int socket_handle);
 
     protected:
         int socket_handle;
@@ -64,7 +65,7 @@ namespace rudp::platform::io::sys {
         ) override;
 
     private:
-        bool enable_simplex_ipv6(DualAddress& address);
+        bool enable_simplex_ipv6(DualAddress& address, int& error_code);
     };
 
     class RawSocketWorker : public SocketWorker {
@@ -76,7 +77,7 @@ namespace rudp::platform::io::sys {
         ) override;
 
     private:
-        void clear_all_ports(DualAddress& address);
+        bool clear_all_ports(DualAddress& address);
     };
 
 }  // namespace rudp::platform::io::sys

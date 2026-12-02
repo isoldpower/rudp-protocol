@@ -9,7 +9,8 @@ namespace rudp::platform::io::sys {
            const common::AnonymousEnvelopeSet& messages
         ) {
             if (!common::is_set_within_boundary(messages)) {
-                throw std::length_error(
+                throw IOException(
+                   make_error_code(IOErrorCode::ContractViolation),
                    std::format(
                       "too many messages in a single envelope set. Maximum "
                       "allowed {}, got {}",
@@ -65,27 +66,39 @@ namespace rudp::platform::io::sys {
        std::optional<DualAddress> address
     ) {
         if (!address.has_value()) {
-            throw SocketException(
-               socket_error_cast(SocketErrorCode::UNSUPPORTED_ADDRESS_TYPE),
-               "Received endpoint address passed neither IPv4 nor IPv6 "
-               "checks"
+            throw IOException(
+               make_error_code(IOErrorCode::NotImplemented),
+               "Received endpoint address is driven by unknown address type"
             );
         }
 
         return address.value();
     }
 
-    bool SocketWorker::modify_socket_nonblock(int socket_handle) {
+    void SocketWorker::modify_socket_nonblock(int socket_handle) {
         if (socket_handle < 0) {
-            return false;
+            throw IOException(
+               make_error_code(IOErrorCode::SocketModification),
+               "Received socket handle is not a real socket handle"
+            );
         }
 
         int flags = ::fcntl(socket_handle, F_GETFL, 0);
         if (flags < 0) {
-            return false;
+            throw SocketIOException(
+               errno,
+               make_error_code(IOErrorCode::SocketModification),
+               "Failed to retrieve socket flags"
+            );
         }
 
-        return ::fcntl(socket_handle, F_SETFL, flags | O_NONBLOCK) >= 0;
+        if (::fcntl(socket_handle, F_SETFL, flags | O_NONBLOCK) < 0) {
+            throw SocketIOException(
+               errno,
+               make_error_code(IOErrorCode::SocketModification),
+               "Failed to modify socket flags to nonblock"
+            );
+        }
     }
 
     UDPSocketWorker::UDPSocketWorker(int socket_handle)
@@ -97,25 +110,24 @@ namespace rudp::platform::io::sys {
         auto build_result = DualAddress::from_ip_endpoint(local_endpoint);
         DualAddress dual_address = this->check_valid_address(build_result);
 
-        if (
-           local_endpoint.is_ipv6() && !this->enable_simplex_ipv6(dual_address)
-        ) {
-            throw SocketException(
-               socket_error_cast(SocketErrorCode::IPV6_DUAL_PERSISTS),
-               std::format(
-                  "Error while trying to switch IPv6 socket from Dual "
-                  "Mode "
-                  "to "
-                  "Simplex Mode ({})",
-                  errno
-               )
-            );
+        if (local_endpoint.is_ipv6()) {
+            int error_code = 0;
+            if (!this->enable_simplex_ipv6(dual_address, error_code)) {
+                throw SocketIOException(
+                   error_code,
+                   make_error_code(IOErrorCode::SocketModification),
+                   "Failed to enable single-address mode on IPv6 "
+                );
+            }
         }
 
         return dual_address;
     }
 
-    bool UDPSocketWorker::enable_simplex_ipv6(DualAddress& address) {
+    bool UDPSocketWorker::enable_simplex_ipv6(
+       DualAddress& address,
+       int& error_code
+    ) {
         if (
            this->socket_handle >= 0 &&
            address.container.storage.ss_family == AF_INET6
@@ -128,6 +140,8 @@ namespace rudp::platform::io::sys {
                &is_simplex,
                sizeof(is_simplex)
             );
+
+            error_code = errno;
             return set_result >= 0;
         }
 
@@ -142,16 +156,27 @@ namespace rudp::platform::io::sys {
     ) {
         auto build_result = DualAddress::from_ip_endpoint(local_endpoint);
         DualAddress dual_address = this->check_valid_address(build_result);
-        clear_all_ports(dual_address);
+        if (!clear_all_ports(dual_address)) {
+            throw IOException(
+               make_error_code(IOErrorCode::ContractViolation),
+               "Address structure with both IPv4 and IPv6 memory addresses "
+               "empty"
+            );
+        }
 
         return dual_address;
     }
 
-    void RawSocketWorker::clear_all_ports(DualAddress& address) {
-        if (address.container.storage.ss_family == AF_INET) {
-            address.container.ipv4.sin_port = 0;
-        } else if (address.container.storage.ss_family == AF_INET6) {
-            address.container.ipv6.sin6_port = 0;
+    bool RawSocketWorker::clear_all_ports(DualAddress& address) {
+        switch (address.container.storage.ss_family) {
+            case AF_INET:
+                address.container.ipv4.sin_port = 0;
+                return true;
+            case AF_INET6:
+                address.container.ipv6.sin6_port = 0;
+                return true;
+            default:
+                return false;
         }
     }
 }  // namespace rudp::platform::io::sys

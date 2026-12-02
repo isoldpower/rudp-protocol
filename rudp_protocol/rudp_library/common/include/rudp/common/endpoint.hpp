@@ -18,6 +18,10 @@ namespace rudp::common {
         IPv6 = 16,
     };
 
+    constexpr std::string address_family_verbose(AddressFamily family) {
+        return family == AddressFamily::IPv4 ? "IPv4" : "IPv6";
+    }
+
     template <AddressFamily Family>
     struct IPEndpointBase {
     public:

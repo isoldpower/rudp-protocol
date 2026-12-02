@@ -110,15 +110,15 @@ void start_listening() {
     ConsoleLinkListener link_listener;
 
     std::unique_ptr<LinkPoller> poller = make_link_poller();
+    std::vector<PollerRegistration> registrations;
+    registrations.reserve(3);
     for (std::size_t i = 0; i < 3; i++) {
-        poller->add_to_bus(*receive_links.at(i), link_listener);
+        registrations.emplace_back(
+           poller->add_to_bus(*receive_links.at(i), link_listener)
+        );
     }
 
     while (true) {
         poller->wait(Duration{1000});
-    }
-
-    for (std::size_t i = 0; i < 3; i++) {
-        poller->remove_from_bus(*receive_links.at(i));
     }
 }

@@ -5,30 +5,16 @@
 #include <optional>
 #include <rudp/common/endpoint.hpp>
 #include <rudp/common/envelope.hpp>
-#include <variant>
+#include <rudp/common/time.hpp>
+
+#include "./status_codes.hpp"
 
 namespace rudp::platform::io::sys {
 
-    enum class SocketErrorCode : uint8_t {
-        FAILED_OPEN_SOCKET = 1,
-        CANT_MODIFY_NONBLOCK = 2,
-        UNSUPPORTED_ADDRESS_TYPE = 3,
-        FAILED_TO_BIND = 4,
-        IPV6_DUAL_PERSISTS = 5,
-        PERMISSION_DENIED = 6,
-        SOCKET_IS_BUSY = 7,
-        SOCKET_AF_MISMATCH = 8,
-        SOCKET_CANT_SEND = 9,
-        SOCKET_FAILED_RECEIVE = 10,
-        MUST_BE_BINDED = 11,
-
-        UNKNOWN_SOCKET_ERROR = 255
-    };
-
-    enum class SocketKind : uint8_t { UDP = 0, Raw = 1 };
-
     constexpr std::size_t MAX_LINK_THROUGHPUT = 1500;
     constexpr std::size_t SAFE_LINK_THROUGHPUT = 1200;
+
+    enum class SocketKind : uint8_t { UDP = 0, Raw = 1 };
 
     using NativeHandle = std::intptr_t;
 
@@ -39,14 +25,33 @@ namespace rudp::platform::io::sys {
        std::bit_ceil(MAX_LINK_THROUGHPUT)
     >;
 
-    constexpr uint8_t socket_error_cast(SocketErrorCode code) {
-        return static_cast<uint8_t>(code);
-    }
+    struct SuccessSend {
+    public:
+        bool is_sent = true;
+        common::TimePoint sent_at;
+    };
+
+    struct ErrorSend {
+    public:
+        bool is_sent = false;
+        SendErrorCode error_code;
+    };
 
     struct SocketSendResult {
     public:
-        bool is_sent;
-        std::optional<SocketErrorCode> error_code;
+        explicit SocketSendResult(const SuccessSend& data);
+        explicit SocketSendResult(const ErrorSend& data);
+
+        static SocketSendResult with_error(SendErrorCode error_code);
+        static SocketSendResult with_success(common::TimePoint sent_at);
+
+        const ErrorSend* error() const;
+        const SuccessSend* success() const;
+
+        bool is_sent() const;
+
+    private:
+        std::variant<SuccessSend, ErrorSend> real_value;
     };
 
     struct ResolvedSocketPacket {
@@ -64,6 +69,7 @@ namespace rudp::platform::io::sys {
 
     class PacketInterpreter {
     public:
+        virtual ~PacketInterpreter() = default;
         explicit PacketInterpreter(common::AddressFamily family);
 
         virtual ResolvedSocketPacket resolve_buffer(
@@ -83,18 +89,18 @@ namespace rudp::platform::io::sys {
     public:
         explicit SocketReceiveResult(const SocketPacket& packet);
         explicit SocketReceiveResult(SocketPacketNoData);
-        explicit SocketReceiveResult(SocketErrorCode error);
+        explicit SocketReceiveResult(ReceiveErrorCode error_code);
 
         static SocketReceiveResult no_data();
         static SocketReceiveResult with_data(const SocketPacket& packet);
-        static SocketReceiveResult with_error(SocketErrorCode error);
+        static SocketReceiveResult with_error(ReceiveErrorCode error_code);
 
-        std::optional<SocketErrorCode> error() const;
+        std::optional<ReceiveErrorCode> error() const;
         bool is_empty() const;
         const SocketPacket* as_data() const;
 
     private:
-        std::variant<SocketPacket, SocketPacketNoData, SocketErrorCode> packet;
+        std::variant<SocketPacket, SocketPacketNoData, ReceiveErrorCode> packet;
     };
 
     class Socket {

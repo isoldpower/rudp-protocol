@@ -6,6 +6,8 @@
 
 namespace rudp::platform::io {
 
+    class PollerRegistration;
+
     class LinkListener {
     public:
         virtual ~LinkListener() = default;
@@ -18,41 +20,39 @@ namespace rudp::platform::io {
         ) = 0;
     };
 
-    class BindedLinkListener {
-    public:
-        BindedLinkListener(LinkListener& listener, NetworkLink& link)
-            : listener(listener)
-            , source_link(link) {}
-
-        void on_interrupted() {
-            this->listener.on_interrupted(this->source_link);
-        }
-
-        void on_readable() {
-            this->listener.on_readable(this->source_link);
-        }
-
-        void on_error(std::error_code error_code) {
-            this->listener.on_error(this->source_link, std::move(error_code));
-        }
-
-    private:
-        LinkListener& listener;
-        NetworkLink& source_link;
-    };
-
     class LinkPoller {
     public:
         virtual ~LinkPoller() = default;
 
-        virtual void add_to_bus(NetworkLink& link, LinkListener& listener) = 0;
-        virtual void remove_from_bus(NetworkLink& link) = 0;
+        [[nodiscard]] virtual PollerRegistration add_to_bus(
+           NetworkLink& link,
+           LinkListener& listener
+        ) = 0;
         virtual void wait(std::optional<common::Duration> timeout) = 0;
         virtual void wake() = 0;
 
     protected:
-        LinkId resolve_handle(NetworkLink& link) {
-            return link.native_handle();
-        }
+        LinkId get_handle(NetworkLink& link);
+
+        virtual void remove_from_bus(NetworkLink& link) noexcept = 0;
+        friend PollerRegistration;
+
+        LinkId resolve_handle(NetworkLink& link);
     };
+
+    class PollerRegistration {
+    public:
+        PollerRegistration(LinkPoller* poller, NetworkLink& link);
+        ~PollerRegistration();
+
+        PollerRegistration(PollerRegistration&& other) noexcept;
+        PollerRegistration& operator=(PollerRegistration&& other) noexcept;
+        PollerRegistration(const PollerRegistration&) = delete;
+        PollerRegistration& operator=(const PollerRegistration&) = delete;
+
+    private:
+        LinkPoller* poller;
+        NetworkLink* link;
+    };
+
 }  // namespace rudp::platform::io

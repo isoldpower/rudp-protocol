@@ -1,62 +1,56 @@
 #pragma once
 
 #include <string>
+#include <system_error>
 
 namespace rudp::platform::io {
 
-    class IoException : public std::runtime_error {
+    enum class IOErrorCode {
+        NotImplemented = 1,
+        ContractViolation = 2,
+        SocketInitialization = 3,
+        SocketModification = 4,
+        SocketBind = 5,
+        SocketSend = 6,
+        SocketReceive = 7,
+        SocketCreate = 8,
+        NotDefined = 9,
+        NotReady = 10,
+        OpenQueueFailure = 11,
+        QueueRegistration = 12,
+        QueueWait = 13,
+        QueueMessageMalformed = 14,
+        QueueWake = 15,
+
+        UnknownException = 255,
+    };
+
+    class IOErrorCategory : public std::error_category {
     public:
-        IoException(
-           int status_code,
-           const std::string& message,
-           const std::string& docs_url
+        const char* name() const noexcept override;
+        std::string message(int error_code) const override;
+    };
+
+    const std::error_category& io_category() noexcept;
+    std::error_code make_error_code(IOErrorCode error) noexcept;
+
+    class IOException : public std::system_error {
+    public:
+        using std::system_error::system_error;
+    };
+
+    class SocketIOException : IOException {
+    public:
+        SocketIOException(int source_errno, std::error_code code);
+        SocketIOException(
+           int source_errno,
+           std::error_code code,
+           std::string message
         );
-
-        int get_status_code() const noexcept;
-        virtual std::string get_manual_reference() const noexcept;
-        const char* what() const noexcept override;
-
-    private:
-        int status_code;
-        std::string coded_message;
-        std::string docs_url;
-    };
-
-    class IoPermissionException : public IoException {
-    public:
-        IoPermissionException(int status_code, const std::string& message);
-    };
-
-    class IoInternalException : public IoException {
-    public:
-        IoInternalException(int status_code, const std::string& message);
-    };
-
-    class IoLimitException : public IoException {
-    public:
-        IoLimitException(int status_code, const std::string& message);
-    };
-
-    class IoMemoryException : public IoException {
-    public:
-        IoMemoryException(int status_code, const std::string& message);
-    };
-
-    class SocketException : public std::runtime_error {
-    public:
-        SocketException(uint8_t error_code, const std::string& message);
-
-    private:
-        std::string coded_message;
-        uint8_t error_code;
-    };
-
-    class PollerException : public std::runtime_error {
-    public:
-        PollerException(uint8_t error_code, const std::string& message);
-
-    private:
-        std::string coded_message;
-        uint8_t error_code;
     };
 }  // namespace rudp::platform::io
+
+namespace std {
+    template <>
+    struct is_error_code_enum<rudp::platform::io::IOErrorCode> : true_type {};
+}  // namespace std
