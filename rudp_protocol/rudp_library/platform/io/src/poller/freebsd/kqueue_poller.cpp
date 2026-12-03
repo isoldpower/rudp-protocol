@@ -1,9 +1,14 @@
+#include <fcntl.h>
 #include <sys/event.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
+#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <rudp/platform/io/exceptions.hpp>
@@ -13,40 +18,40 @@
 #include "../poller_types.hpp"
 
 namespace rudp::platform::io {
-    namespace detail {
+    namespace {
 
-        using LinkHandleResolver = std::function<LinkId(NetworkLink&)>;
-        using RegistrarDictionary = std::unordered_map<LinkId, RegisteredEvent>;
-        using RegistrarIterator = RegistrarDictionary::iterator;
+        using kevent_t = struct kevent;
 
-        class PollerRegistrar {
+        constexpr int invalid_kqueue = -1;
+        constexpr std::uintptr_t wake_identifier = 0;
+
+        struct PollTimeout {
         public:
-            PollerRegistrar(LinkHandleResolver resolver);
+            std::optional<std::timespec> timeout;
 
-            RegistrarIterator register_event(
-               NetworkLink& link,
-               LinkListener& listener
-            );
+            static PollTimeout from_duration(
+               std::optional<common::Duration> duration
+            ) {
+                if (!duration.has_value()) {
+                    return PollTimeout{.timeout = std::nullopt};
+                }
 
-            std::optional<RegistrarIterator> unregister(
-               RegistrarIterator iterator
-            );
-            std::optional<RegistrarIterator> unregister(LinkId identificator);
+                common::Duration clamped = std::max(
+                   *duration,
+                   common::Duration::zero()
+                );
+                return PollTimeout{.timeout = common::to_timespec(clamped)};
+            }
 
-            std::optional<RegistrarIterator> find_by_id(LinkId identificator);
-
-        private:
-            LinkHandleResolver resolver;
-            RegistrarDictionary registrar_map{};
+            [[nodiscard]] const std::timespec* get() const {
+                return this->timeout.has_value() ? &*this->timeout : nullptr;
+            }
         };
 
         class KqueuePoller final : public LinkPoller {
         public:
-            ~KqueuePoller() override;
             KqueuePoller();
-
-            KqueuePoller(const KqueuePoller&) = delete;
-            KqueuePoller& operator=(const KqueuePoller&) = delete;
+            ~KqueuePoller() override;
 
             [[nodiscard]] PollerRegistration add_to_bus(
                NetworkLink& link,
@@ -56,243 +61,243 @@ namespace rudp::platform::io {
             void wake() override;
 
         private:
-            int kqueue_handle;
-            std::array<kevent_t, EVENTS_BUFFER_WIDTH> events_buffer{};
-            std::unique_ptr<PollerRegistrar> registrar;
+            int kqueue_handle{invalid_kqueue};
+            std::array<kevent_t, internal::EVENTS_BUFFER_WIDTH> events_buffer{};
+            internal::PollerRegistrar registrar;
 
-            void remove_from_bus(NetworkLink& link) noexcept override;
+            void remove_from_bus(
+               detail::RegistrationKey registration
+            ) noexcept override;
 
             void add_wake_trigger();
-            void try_handle_message(kevent_t& received);
-            LinkHandleResolver build_handle_resolver();
-            void close_if_open();
-            int open_kqueue();
+            void dispatch(const kevent_t& received);
+            void close_if_open() noexcept;
+
+            static int open_kqueue();
         };
-    }  // namespace detail
 
-    std::unique_ptr<LinkPoller> make_link_poller() {
-        return std::make_unique<detail::KqueuePoller>();
-    }
-
-    detail::PollerRegistrar::PollerRegistrar(
-       std::function<LinkId(NetworkLink&)> resolver
-    )
-        : resolver(resolver) {}
-
-    detail::RegistrarIterator detail::PollerRegistrar::register_event(
-       NetworkLink& link,
-       LinkListener& listener
-    ) {
-        auto [iterator, success] = this->registrar_map.emplace(
-           this->resolver(link),
-           RegisteredEvent(RegisteredEvent::from_listener(listener, link))
-        );
-
-        if (!success) {
-            throw IOException(
-               make_error_code(IOErrorCode::QueueRegistration),
-               "Related link is already registered in the poller"
-            );
+        KqueuePoller::KqueuePoller() {
+            try {
+                this->kqueue_handle = open_kqueue();
+                this->add_wake_trigger();
+            } catch (...) {
+                this->close_if_open();
+                throw;
+            }
         }
 
-        return iterator;
-    }
-
-    std::optional<detail::RegistrarIterator> detail::PollerRegistrar::
-       unregister(detail::RegistrarIterator iterator) {
-        auto erased = this->registrar_map.erase(iterator);
-        if (erased == this->registrar_map.end()) {
-            return std::nullopt;
-        }
-
-        return erased;
-    }
-
-    std::optional<detail::RegistrarIterator> detail::PollerRegistrar::
-       unregister(LinkId identificator) {
-        auto iterator = this->registrar_map.find(identificator);
-        if (iterator == this->registrar_map.end()) {
-            return std::nullopt;
-        }
-
-        return this->unregister(iterator);
-    }
-
-    std::optional<detail::RegistrarIterator> detail::PollerRegistrar::
-       find_by_id(LinkId identificator) {
-        auto iterator = this->registrar_map.find(identificator);
-        if (iterator == this->registrar_map.end()) {
-            return std::nullopt;
-        }
-
-        return iterator;
-    }
-
-    detail::KqueuePoller::~KqueuePoller() {
-        this->close_if_open();
-    }
-
-    detail::KqueuePoller::KqueuePoller() {
-        try {
-            this->kqueue_handle = this->open_kqueue();
-            this->registrar = std::make_unique<detail::PollerRegistrar>(
-               this->build_handle_resolver()
-            );
-            this->add_wake_trigger();
-        } catch (...) {
+        KqueuePoller::~KqueuePoller() {
             this->close_if_open();
-            throw;
-        }
-    }
-
-    PollerRegistration detail::KqueuePoller::add_to_bus(
-       NetworkLink& link,
-       LinkListener& listener
-    ) {
-        auto iterator = this->registrar->register_event(link, listener);
-        kevent_t event{};
-        EV_SET(&event, iterator->first, EVFILT_READ, EV_ADD, 0, 0, nullptr);
-
-        if (kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0) {
-            this->registrar->unregister(iterator);
-            throw SocketIOException(
-               errno,
-               make_error_code(IOErrorCode::QueueRegistration),
-               "Couldnt attach kevent to kqueue socket"
-            );
         }
 
-        return PollerRegistration(this, link);
-    }
-
-    void detail::KqueuePoller::remove_from_bus(NetworkLink& link) noexcept {
-        auto identifier = this->resolve_handle(link);
-        auto iterator = this->registrar->unregister(identifier);
-        if (!iterator.has_value()) {
-            return;
-        }
-
-        auto& [link_id, _] = *iterator.value();
-        kevent_t event{};
-        EV_SET(&event, link_id, EVFILT_READ, EV_DELETE, 0, 0, nullptr);
-        ::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr);
-    }
-
-    void detail::KqueuePoller::wait(std::optional<common::Duration> timeout) {
-        auto poll_timeout = PollTimeout::from_duration(timeout);
-        int events_count = ::kevent(
-           this->kqueue_handle,
-           nullptr,
-           0,
-           this->events_buffer.data(),
-           this->events_buffer.size(),
-           poll_timeout.get()
-        );
-
-        int wait_error = errno;
-        if (events_count < 0 && wait_error != EINTR) {
-            throw SocketIOException(
-               wait_error,
-               make_error_code(IOErrorCode::QueueWait),
-               "Error occured while trying to receive message on socket"
-            );
-        }
-
-        for (int i = 0; i < events_count; i++) {
-            auto event_object = this->events_buffer[i];
-            if (event_object.filter == EVFILT_USER) {
-                continue;
+        PollerRegistration KqueuePoller::add_to_bus(
+           NetworkLink& link,
+           LinkListener& listener
+        ) {
+            LinkId link_id = link.native_handle();
+            if (link_id == invalid_handle) {
+                throw IOException(
+                   make_error_code(IOErrorCode::ContractViolation),
+                   "Link has no native handle and can't be polled by kqueue"
+                );
             }
 
-            this->try_handle_message(event_object);
-        }
-    }
+            auto diff = this->registrar.register_event(link_id, link, listener);
+            detail::Generation generation = diff.inserted->second.generation;
 
-    void detail::KqueuePoller::wake() {
-        kevent_t event{};
-        EV_SET(
-           &event,
-           WAKE_IDENTIFIER,
-           EVFILT_USER,
-           0,
-           NOTE_TRIGGER,
-           0,
-           nullptr
-        );
-
-        if (::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0) {
-            throw SocketIOException(
-               errno,
-               make_error_code(IOErrorCode::QueueWake),
-               "Failed to wake the kqueue poller. Event was not sent"
+            kevent_t event{};
+            EV_SET(
+               &event,
+               static_cast<std::uintptr_t>(link_id),
+               EVFILT_READ,
+               EV_ADD,
+               0,
+               0,
+               reinterpret_cast<void*>(generation)
             );
+            if (
+               ::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0
+            ) {
+                int kevent_error = errno;
+                this->registrar.rollback(diff);
+                throw SocketIOException(
+                   kevent_error,
+                   make_error_code(IOErrorCode::QueueRegistration),
+                   "Couldn't attach link to kqueue"
+                );
+            }
+
+            return this->make_registration(link_id, generation);
         }
-    }
 
-    void detail::KqueuePoller::add_wake_trigger() {
-        kevent_t event{};
-        EV_SET(
-           &event,
-           WAKE_IDENTIFIER,
-           EVFILT_USER,
-           EV_ADD | EV_CLEAR,
-           0,
-           0,
-           nullptr
-        );
+        void KqueuePoller::remove_from_bus(
+           detail::RegistrationKey registration
+        ) noexcept {
+            if (!this->registrar.unregister(registration)) {
+                return;
+            }
 
-        if (::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0) {
-            throw SocketIOException(
-               errno,
-               make_error_code(IOErrorCode::QueueWake),
-               "Error occured while trying to bind wake signal to kqueue"
+            kevent_t event{};
+            EV_SET(
+               &event,
+               static_cast<std::uintptr_t>(registration.link_id),
+               EVFILT_READ,
+               EV_DELETE,
+               0,
+               0,
+               nullptr
             );
-        }
-    }
-
-    detail::LinkHandleResolver detail::KqueuePoller::build_handle_resolver() {
-        return [this](auto&&... args) {
-            return this->resolve_handle(std::forward<decltype(args)>(args)...);
-        };
-    }
-
-    void detail::KqueuePoller::try_handle_message(kevent_t& received) {
-        auto message_id = static_cast<LinkId>(received.ident);
-        auto iterator = this->registrar->find_by_id(message_id);
-        if (!iterator.has_value()) {
-            return;
+            ::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr);
         }
 
-        auto& [link_id, event] = *iterator.value();
-        if (received.flags & EV_ERROR) {
-            event.reactions.on_error(
-               event.link,
-               make_error_code(IOErrorCode::QueueMessageMalformed)
+        void KqueuePoller::wait(std::optional<common::Duration> timeout) {
+            PollTimeout poll_timeout = PollTimeout::from_duration(timeout);
+            int events_count = ::kevent(
+               this->kqueue_handle,
+               nullptr,
+               0,
+               this->events_buffer.data(),
+               static_cast<int>(this->events_buffer.size()),
+               poll_timeout.get()
             );
-        } else if (received.flags & EV_EOF) {
-            event.reactions.on_interrupted(event.link);
-        } else if (received.filter == EVFILT_READ) {
-            event.reactions.on_readable(event.link);
-        }
-    }
 
-    void detail::KqueuePoller::close_if_open() {
-        if (this->kqueue_handle != -1) {
-            ::close(this->kqueue_handle);
-            this->kqueue_handle = -1;
-        }
-    }
+            if (events_count < 0) {
+                int wait_error = errno;
+                if (wait_error == EINTR) {
+                    return;
+                }
 
-    int detail::KqueuePoller::open_kqueue() {
-        int open_code = kqueue();
-        if (open_code < 0) {
-            throw SocketIOException(
-               errno,
-               make_error_code(IOErrorCode::OpenQueueFailure),
-               "Error occured while trying to allocate kqueue socket"
+                throw SocketIOException(
+                   wait_error,
+                   make_error_code(IOErrorCode::QueueWait),
+                   "Error occurred while waiting on kqueue"
+                );
+            }
+
+            auto alive = this->liveness();
+            for (int i = 0; i < events_count && !alive.expired(); i++) {
+                const kevent_t received = this->events_buffer[i];
+                if (received.filter == EVFILT_USER) {
+                    continue;
+                }
+
+                this->dispatch(received);
+            }
+        }
+
+        void KqueuePoller::wake() {
+            kevent_t event{};
+            EV_SET(
+               &event,
+               wake_identifier,
+               EVFILT_USER,
+               0,
+               NOTE_TRIGGER,
+               0,
+               nullptr
             );
+
+            if (
+               ::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0
+            ) {
+                throw SocketIOException(
+                   errno,
+                   make_error_code(IOErrorCode::QueueWake),
+                   "Failed to wake the kqueue poller. Event was not sent"
+                );
+            }
         }
 
-        return open_code;
+        void KqueuePoller::add_wake_trigger() {
+            kevent_t event{};
+            EV_SET(
+               &event,
+               wake_identifier,
+               EVFILT_USER,
+               EV_ADD | EV_CLEAR,
+               0,
+               0,
+               nullptr
+            );
+
+            if (
+               ::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0
+            ) {
+                throw SocketIOException(
+                   errno,
+                   make_error_code(IOErrorCode::QueueWake),
+                   "Error occurred while trying to bind wake signal to kqueue"
+                );
+            }
+        }
+
+        void KqueuePoller::dispatch(const kevent_t& received) {
+            auto link_id = static_cast<LinkId>(received.ident);
+            const internal::RegisteredEvent* entry = this->registrar.find(
+               link_id
+            );
+            auto generation = reinterpret_cast<detail::Generation>(
+               received.udata
+            );
+            if (entry == nullptr || entry->generation != generation) {
+                return;
+            }
+
+            const internal::RegisteredEvent event = *entry;
+            LinkListener& listener = event.reactions.get();
+            NetworkLink& link = event.link.get();
+
+            if (received.flags & EV_ERROR) {
+                std::error_code error;
+                if (received.data != 0) {
+                    error = std::error_code(
+                       static_cast<int>(received.data),
+                       std::system_category()
+                    );
+                } else {
+                    error = make_error_code(IOErrorCode::QueueMessageMalformed);
+                }
+
+                listener.on_error(link, error);
+            } else if (received.flags & EV_EOF) {
+                listener.on_interrupted(link);
+            } else if (received.filter == EVFILT_READ) {
+                listener.on_readable(link);
+            }
+        }
+
+        void KqueuePoller::close_if_open() noexcept {
+            if (this->kqueue_handle != invalid_kqueue) {
+                ::close(this->kqueue_handle);
+                this->kqueue_handle = invalid_kqueue;
+            }
+        }
+
+        int KqueuePoller::open_kqueue() {
+            int handle = ::kqueue();
+            if (handle < 0) {
+                throw SocketIOException(
+                   errno,
+                   make_error_code(IOErrorCode::OpenQueueFailure),
+                   "Error occurred while trying to allocate kqueue"
+                );
+            }
+
+            if (::fcntl(handle, F_SETFD, FD_CLOEXEC) < 0) {
+                int fcntl_error = errno;
+                ::close(handle);
+                throw SocketIOException(
+                   fcntl_error,
+                   make_error_code(IOErrorCode::OpenQueueFailure),
+                   "Failed to mark kqueue close-on-exec"
+                );
+            }
+
+            return handle;
+        }
+    }  // namespace
+
+    std::unique_ptr<LinkPoller> make_link_poller() {
+        return std::make_unique<KqueuePoller>();
     }
 }  // namespace rudp::platform::io

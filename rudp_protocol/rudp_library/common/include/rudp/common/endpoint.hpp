@@ -32,6 +32,7 @@ namespace rudp::common {
 
         std::array<uint8_t, address_size> address_bytes{};
         uint16_t port = 0;
+        uint32_t scope_id = 0;
 
         static constexpr IPEndpointBase<Family> server_endpoint(
            std::uint16_t port
@@ -173,6 +174,7 @@ struct std::hash<rudp::common::IPEndpointBase<Family>> {
         for (uint8_t addr_byte : endpoint.address_bytes) {
             hash = (hash * 31) + addr_byte;
         }
+        hash = (hash * 31) + endpoint.scope_id;
 
         return hash;
     }

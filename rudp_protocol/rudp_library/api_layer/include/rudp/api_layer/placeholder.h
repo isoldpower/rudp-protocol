@@ -12,4 +12,3 @@ void say_hello_n_times(char* name, size_t length, size_t count);
 #ifdef __cplusplus
 }
 #endif
-

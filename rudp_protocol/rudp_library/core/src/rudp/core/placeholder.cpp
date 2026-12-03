@@ -1,7 +1,5 @@
 #include <rudp/core/placeholder.hpp>
-
 #include <sstream>
-
 
 namespace rudp::core {
 
@@ -12,4 +10,4 @@ namespace rudp::core {
         return string_stream.str();
     }
 
-} // namespace rudp::core {
+}  // namespace rudp::core

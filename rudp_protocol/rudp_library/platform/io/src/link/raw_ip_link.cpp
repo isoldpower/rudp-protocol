@@ -1,16 +1,18 @@
+#include "./raw_ip_link.hpp"
+
 #include <rudp/platform/io/factories.hpp>
 
-#include "./base/socket_link.hpp"
+namespace rudp::platform::io {
 
-namespace rudp::platform::io::detail {
-    namespace {
-
-        class RawIPLink final : public SocketLink {};
-    }  // namespace
-
-    std::unique_ptr<NetworkLink> __make_raw_link_unsafe(
-        const common::NetworkEndpoint& local_endpoint
+    std::unique_ptr<NetworkLink> make_raw_link(
+       const common::IPEndpoint& local_endpoint
     ) {
-        return {nullptr};
+        return std::make_unique<internal::RawIPLink>(local_endpoint);
     }
-}  // namespace rudp::platform::io::detail
+
+    internal::RawIPLink::RawIPLink(const common::IPEndpoint& local_endpoint)
+        : SocketLink(
+             sys::Socket::open_raw_socket(local_endpoint.get_family()),
+             local_endpoint
+          ) {}
+}  // namespace rudp::platform::io

@@ -1,29 +1,55 @@
 #include "./poller_types.hpp"
 
-namespace rudp::platform::io {
+namespace rudp::platform::io::internal {
 
-    RegisteredEvent RegisteredEvent::from_listener(
-       LinkListener& listener,
-       NetworkLink& link
+    PollerRegistrar::Diff PollerRegistrar::register_event(
+       LinkId link_id,
+       NetworkLink& link,
+       LinkListener& listener
     ) {
-        return RegisteredEvent{.reactions = listener, .link = link};
-    }
-
-    PollTimeout PollTimeout::from_duration(
-       std::optional<common::Duration> duration
-    ) {
-        if (duration.has_value()) {
-            timespec_t wait_timeout;
-            common::Duration timeout_value = duration.value();
-            wait_timeout = common::to_timespec(timeout_value);
-
-            return PollTimeout{.timeout = wait_timeout};
+        std::optional<RegisteredEvent> previous = std::nullopt;
+        if (const RegisteredEvent* existing = this->find(link_id)) {
+            previous = *existing;
         }
 
-        return PollTimeout{.timeout = std::nullopt};
+        auto [iterator, inserted] = this->entries.insert_or_assign(
+           link_id,
+           RegisteredEvent{
+              .reactions = listener,
+              .link = link,
+              .generation = this->counter++
+           }
+        );
+
+        return Diff{.inserted = iterator, .previous = previous};
     }
 
-    timespec_t* PollTimeout::get() {
-        return timeout.has_value() ? &*this->timeout : nullptr;
+    void PollerRegistrar::rollback(const Diff& diff) noexcept {
+        if (diff.previous.has_value()) {
+            diff.inserted->second = *diff.previous;
+        } else {
+            this->entries.erase(diff.inserted);
+        }
     }
-}  // namespace rudp::platform::io
+
+    bool PollerRegistrar::unregister(
+       const detail::RegistrationKey& registration
+    ) noexcept {
+        auto iterator = this->entries.find(registration.link_id);
+        if (
+           iterator == this->entries.end() ||
+           iterator->second.generation != registration.generation
+        ) {
+            return false;
+        }
+
+        this->entries.erase(iterator);
+        return true;
+    }
+
+    RegisteredEvent* PollerRegistrar::find(LinkId link_id) noexcept {
+        auto iterator = this->entries.find(link_id);
+        return iterator == this->entries.end() ? nullptr : &iterator->second;
+    }
+
+}  // namespace rudp::platform::io::internal

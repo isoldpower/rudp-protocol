@@ -1,57 +1,51 @@
 #pragma once
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <rudp/common/endpoint.hpp>
 #include <rudp/common/envelope.hpp>
-#include <rudp/common/time.hpp>
+#include <rudp/platform/io/network_link.hpp>
+#include <variant>
 
 #include "./status_codes.hpp"
 
-namespace rudp::platform::io::sys {
+namespace rudp::platform::io::internal::sys {
 
     constexpr std::size_t MAX_LINK_THROUGHPUT = 1500;
     constexpr std::size_t SAFE_LINK_THROUGHPUT = 1200;
 
-    enum class SocketKind : uint8_t { UDP = 0, Raw = 1 };
-
-    using NativeHandle = std::intptr_t;
-
-    constexpr NativeHandle invalid_handle = -1;
+    enum class SocketKind : std::uint8_t { UDP = 0, Raw = 1 };
 
     using EnvelopeReceiveBuffer = std::array<
        std::byte,
        std::bit_ceil(MAX_LINK_THROUGHPUT)
     >;
 
-    struct SuccessSend {
+    struct SendError {
     public:
-        bool is_sent = true;
-        common::TimePoint sent_at;
+        SendErrorCode code;
+        int system_error;
     };
 
-    struct ErrorSend {
+    class SocketSendResult {
     public:
-        bool is_sent = false;
-        SendErrorCode error_code;
-    };
+        static SocketSendResult success();
+        static SocketSendResult with_error(
+           SendErrorCode code,
+           int system_error
+        );
 
-    struct SocketSendResult {
-    public:
-        explicit SocketSendResult(const SuccessSend& data);
-        explicit SocketSendResult(const ErrorSend& data);
-
-        static SocketSendResult with_error(SendErrorCode error_code);
-        static SocketSendResult with_success(common::TimePoint sent_at);
-
-        const ErrorSend* error() const;
-        const SuccessSend* success() const;
-
-        bool is_sent() const;
+        [[nodiscard]] bool is_sent() const;
+        [[nodiscard]] const SendError* error() const;
 
     private:
-        std::variant<SuccessSend, ErrorSend> real_value;
+        explicit SocketSendResult(std::optional<SendError> failure);
+
+        std::optional<SendError> failure;
     };
 
     struct ResolvedSocketPacket {
@@ -67,12 +61,18 @@ namespace rudp::platform::io::sys {
         ResolvedSocketPacket receive_buffer;
     };
 
+    struct ReceiveError {
+    public:
+        ReceiveErrorCode code;
+        int system_error;
+    };
+
     class PacketInterpreter {
     public:
         virtual ~PacketInterpreter() = default;
         explicit PacketInterpreter(common::AddressFamily family);
 
-        virtual ResolvedSocketPacket resolve_buffer(
+        virtual std::optional<ResolvedSocketPacket> resolve_buffer(
            std::size_t bytes_received
         ) const = 0;
 
@@ -83,24 +83,25 @@ namespace rudp::platform::io::sys {
         EnvelopeReceiveBuffer receive_buffer;
     };
 
-    struct SocketPacketNoData {};
-
     class SocketReceiveResult {
     public:
-        explicit SocketReceiveResult(const SocketPacket& packet);
-        explicit SocketReceiveResult(SocketPacketNoData);
-        explicit SocketReceiveResult(ReceiveErrorCode error_code);
-
         static SocketReceiveResult no_data();
         static SocketReceiveResult with_data(const SocketPacket& packet);
-        static SocketReceiveResult with_error(ReceiveErrorCode error_code);
+        static SocketReceiveResult with_error(
+           ReceiveErrorCode code,
+           int system_error
+        );
 
-        std::optional<ReceiveErrorCode> error() const;
-        bool is_empty() const;
-        const SocketPacket* as_data() const;
+        [[nodiscard]] bool is_empty() const;
+        [[nodiscard]] const SocketPacket* as_data() const;
+        [[nodiscard]] const ReceiveError* error() const;
 
     private:
-        std::variant<SocketPacket, SocketPacketNoData, ReceiveErrorCode> packet;
+        using Value = std::variant<std::monostate, SocketPacket, ReceiveError>;
+
+        explicit SocketReceiveResult(Value value);
+
+        Value value;
     };
 
     class Socket {
@@ -117,17 +118,19 @@ namespace rudp::platform::io::sys {
         static Socket open_raw_socket(common::AddressFamily family);
 
         void bind_socket(const common::IPEndpoint& local);
+
         SocketSendResult send_over_socket(
            const common::IPEndpoint& destination,
            const common::AnonymousEnvelopeSet& message_pieces
         );
+
         SocketReceiveResult receive_on_socket();
 
-        void close_if_open();
+        void close_if_open() noexcept;
 
         [[nodiscard]] NativeHandle get_handle() const;
         [[nodiscard]] std::optional<common::IPEndpoint> get_local() const;
-        [[nodiscard]] bool binded() const;
+        [[nodiscard]] bool bound() const;
 
     private:
         SocketKind kind;
@@ -139,8 +142,8 @@ namespace rudp::platform::io::sys {
 
         Socket(
            SocketKind kind,
-           NativeHandle handle,
-           common::AddressFamily family
+           common::AddressFamily family,
+           NativeHandle handle
         );
     };
-}  // namespace rudp::platform::io::sys
+}  // namespace rudp::platform::io::internal::sys

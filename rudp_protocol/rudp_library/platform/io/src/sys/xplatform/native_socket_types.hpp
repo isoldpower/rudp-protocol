@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <rudp/common/endpoint.hpp>
 #include <rudp/common/envelope.hpp>
@@ -15,12 +16,10 @@
 #include <sys/socket.h>
 #endif
 
-namespace rudp::platform::io::sys {
+namespace rudp::platform::io::internal::sys {
 
     constexpr int IPPROTO_EXPERIMENTAL = 253;
-    constexpr std::size_t UDP_HEADER_SIZE = 8;
-    constexpr std::size_t HEADER_SIZE_IPV4 = 20;
-    constexpr std::size_t HEADER_SIZE_IPV6 = 40;
+    constexpr std::size_t IPV4_MIN_HEADER_SIZE = 20;
 
     struct DualAddress {
     public:
@@ -36,34 +35,35 @@ namespace rudp::platform::io::sys {
            const common::IPEndpoint& endpoint
         );
 
-        static common::IPEndpoint to_ip_endpoint(const DualAddress& address);
-        common::IPEndpoint to_ip_endpoint() const;
+        [[nodiscard]] std::optional<common::IPEndpoint> to_ip_endpoint() const;
     };
 
     class UDPPacketInterpreter : public PacketInterpreter {
     public:
-        UDPPacketInterpreter(common::AddressFamily family);
+        explicit UDPPacketInterpreter(common::AddressFamily family);
 
-        ResolvedSocketPacket resolve_buffer(
+        std::optional<ResolvedSocketPacket> resolve_buffer(
            std::size_t bytes_received
         ) const override;
     };
 
     class RawPacketInterpreter : public PacketInterpreter {
     public:
-        RawPacketInterpreter(common::AddressFamily family);
+        explicit RawPacketInterpreter(common::AddressFamily family);
 
-        ResolvedSocketPacket resolve_buffer(
+        std::optional<ResolvedSocketPacket> resolve_buffer(
            std::size_t bytes_received
         ) const override;
 
     private:
-        std::size_t get_header_length() const;
+        std::optional<std::size_t> header_length(
+           std::size_t bytes_received
+        ) const;
     };
 
     std::unique_ptr<PacketInterpreter> build_interpreter(
        SocketKind socket_kind,
        common::AddressFamily family
-    ) noexcept;
+    );
 
-}  // namespace rudp::platform::io::sys
+}  // namespace rudp::platform::io::internal::sys

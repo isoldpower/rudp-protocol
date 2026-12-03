@@ -1,10 +1,8 @@
-#include <rudp/transport/placeholder.hpp>
-
 #include <iostream>
 #include <rudp/core/placeholder.hpp>
-#include <rudp/platform/io/placeholder.hpp>
 #include <rudp/platform/env_checks/placeholder.hpp>
-
+#include <rudp/platform/io/placeholder.hpp>
+#include <rudp/transport/placeholder.hpp>
 
 namespace rudp::transport {
 
@@ -19,5 +17,4 @@ namespace rudp::transport {
         }
     }
 
-} // namespace rudp::transport
-
+}  // namespace rudp::transport

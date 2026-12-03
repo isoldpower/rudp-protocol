@@ -1,18 +1,22 @@
 #pragma once
 
+#include <memory>
+#include <optional>
 #include <rudp/common/time.hpp>
+#include <rudp/platform/io/detail/registration_key.hpp>
 #include <rudp/platform/io/network_link.hpp>
 #include <system_error>
 
 namespace rudp::platform::io {
 
     class PollerRegistration;
+    class LinkPoller;
 
     class LinkListener {
     public:
         virtual ~LinkListener() = default;
 
-        virtual void on_interrupted(NetworkLink& source_link) {}
+        virtual void on_interrupted(NetworkLink& /*source_link*/) {}
         virtual void on_readable(NetworkLink& source_link) = 0;
         virtual void on_error(
            NetworkLink& source_link,
@@ -24,25 +28,42 @@ namespace rudp::platform::io {
     public:
         virtual ~LinkPoller() = default;
 
+        LinkPoller(LinkPoller&&) = delete;
+        LinkPoller& operator=(LinkPoller&&) = delete;
+        LinkPoller(const LinkPoller&) = delete;
+        LinkPoller& operator=(const LinkPoller&) = delete;
+
         [[nodiscard]] virtual PollerRegistration add_to_bus(
            NetworkLink& link,
            LinkListener& listener
         ) = 0;
+
         virtual void wait(std::optional<common::Duration> timeout) = 0;
         virtual void wake() = 0;
 
     protected:
-        LinkId get_handle(NetworkLink& link);
+        LinkPoller();
 
-        virtual void remove_from_bus(NetworkLink& link) noexcept = 0;
-        friend PollerRegistration;
+        PollerRegistration make_registration(
+           LinkId registrar_key,
+           detail::Generation generation
+        );
 
-        LinkId resolve_handle(NetworkLink& link);
+        [[nodiscard]] std::weak_ptr<detail::LinkPollerToken>
+        liveness() const noexcept;
+
+        virtual void remove_from_bus(
+           detail::RegistrationKey registration
+        ) noexcept = 0;
+
+    private:
+        std::shared_ptr<detail::LinkPollerToken> self_token;
+
+        friend class PollerRegistration;
     };
 
     class PollerRegistration {
     public:
-        PollerRegistration(LinkPoller* poller, NetworkLink& link);
         ~PollerRegistration();
 
         PollerRegistration(PollerRegistration&& other) noexcept;
@@ -51,8 +72,16 @@ namespace rudp::platform::io {
         PollerRegistration& operator=(const PollerRegistration&) = delete;
 
     private:
-        LinkPoller* poller;
-        NetworkLink* link;
-    };
+        PollerRegistration(
+           std::weak_ptr<detail::LinkPollerToken> poller_token,
+           detail::RegistrationKey registration
+        );
 
+        std::weak_ptr<detail::LinkPollerToken> poller_token;
+        detail::RegistrationKey registration;
+
+        void try_detach_link() noexcept;
+
+        friend class LinkPoller;
+    };
 }  // namespace rudp::platform::io

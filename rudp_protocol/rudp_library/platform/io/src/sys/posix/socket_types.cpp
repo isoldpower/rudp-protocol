@@ -1,13 +1,17 @@
 #include "./socket_types.hpp"
 
+#include <fcntl.h>
+#include <netinet/in.h>
+
+#include <cerrno>
+#include <cstring>
 #include <format>
+#include <rudp/platform/io/exceptions.hpp>
 
-namespace rudp::platform::io::sys {
+namespace rudp::platform::io::internal::sys {
 
-    namespace detail {
-        inline std::size_t checked_size(
-           const common::AnonymousEnvelopeSet& messages
-        ) {
+    namespace {
+        std::size_t checked_size(const common::AnonymousEnvelopeSet& messages) {
             if (!common::is_set_within_boundary(messages)) {
                 throw IOException(
                    make_error_code(IOErrorCode::ContractViolation),
@@ -21,42 +25,125 @@ namespace rudp::platform::io::sys {
             }
             return messages.size();
         }
-    }  // namespace detail
 
-    ReceivedIPPacket::ReceivedIPPacket(std::span<std::byte> buffer)
-        : buffer_vector{
-             .iov_base = buffer.data(),
-             .iov_len = buffer.size(),
-          }
-        , message_header{
-             .msg_name = &sender.container.storage,
-             .msg_namelen = sizeof(sender.container.storage),
-             .msg_iov = &buffer_vector,
-             .msg_iovlen = 1,
-          } {}
+        void add_descriptor_flag(
+           int socket_handle,
+           int get_command,
+           int set_command,
+           int flag,
+           const char* description
+        ) {
+            int flags = ::fcntl(socket_handle, get_command, 0);
+            if (flags < 0) {
+                throw SocketIOException(
+                   errno,
+                   make_error_code(IOErrorCode::SocketModification),
+                   std::format("Failed to retrieve {} flags", description)
+                );
+            }
+
+            if (::fcntl(socket_handle, set_command, flags | flag) < 0) {
+                throw SocketIOException(
+                   errno,
+                   make_error_code(IOErrorCode::SocketModification),
+                   std::format("Failed to set {} flag", description)
+                );
+            }
+        }
+    }  // namespace
+
+    ReceivedIPPacket::ReceivedIPPacket(std::span<std::byte> buffer) {
+        this->buffer_vector.iov_base = buffer.data();
+        this->buffer_vector.iov_len = buffer.size();
+
+        this->message_header.msg_name = &this->sender.container.storage;
+        this->message_header.msg_namelen = sizeof(
+           this->sender.container.storage
+        );
+        this->message_header.msg_iov = &this->buffer_vector;
+        this->message_header.msg_iovlen = 1;
+        this->message_header.msg_control = this->control.data();
+        this->message_header
+           .msg_controllen = static_cast<decltype(msghdr{}.msg_controllen)>(
+           this->control.size()
+        );
+    }
+
+    std::optional<common::IPEndpoint> ReceivedIPPacket::destination(
+       std::uint16_t local_port
+    ) const {
+        if (this->message_header.msg_flags & MSG_CTRUNC) {
+            return std::nullopt;
+        }
+
+        auto* header = const_cast<msghdr*>(&this->message_header);
+        for (
+           cmsghdr* message = CMSG_FIRSTHDR(header); message != nullptr;
+           message = CMSG_NXTHDR(header, message)
+        ) {
+            if (
+               message->cmsg_level == IPPROTO_IP &&
+               message->cmsg_type == IP_PKTINFO
+            ) {
+                in_pktinfo info{};
+                std::memcpy(&info, CMSG_DATA(message), sizeof(info));
+
+                common::IPv4Endpoint endpoint{};
+                std::memcpy(
+                   endpoint.address_bytes.data(),
+                   &info.ipi_addr,
+                   endpoint.address_bytes.size()
+                );
+                endpoint.port = local_port;
+                return endpoint;
+            }
+
+            if (
+               message->cmsg_level == IPPROTO_IPV6 &&
+               message->cmsg_type == IPV6_PKTINFO
+            ) {
+                in6_pktinfo info{};
+                std::memcpy(&info, CMSG_DATA(message), sizeof(info));
+
+                common::IPv6Endpoint endpoint{};
+                std::memcpy(
+                   endpoint.address_bytes.data(),
+                   &info.ipi6_addr,
+                   endpoint.address_bytes.size()
+                );
+                endpoint.port = local_port;
+                if (IN6_IS_ADDR_LINKLOCAL(&info.ipi6_addr)) {
+                    endpoint.scope_id = info.ipi6_ifindex;
+                }
+                return endpoint;
+            }
+        }
+
+        return std::nullopt;
+    }
 
     SendIPPacket::SendIPPacket(
-       DualAddress& address,
+       const DualAddress& address,
        const common::AnonymousEnvelopeSet& messages
     )
-        : buffer_vectors{}
-        , destination(address)
-        , message_header{
-             .msg_name = &destination.container.address,
-             .msg_namelen = destination.length,
-             .msg_iov = buffer_vectors.data(),
-             .msg_iovlen = static_cast<decltype(msghdr{}.msg_iovlen)>(
-                detail::checked_size(messages)
-             ),
-             .msg_controllen = 0,
-             .msg_flags = 0,
-          } {
-        for (std::size_t i = 0; i < messages.size(); ++i) {
-            buffer_vectors[i].iov_base = const_cast<std::byte*>(
+        : destination(address) {
+        std::size_t pieces = checked_size(messages);
+        for (std::size_t i = 0; i < pieces; ++i) {
+            this->buffer_vectors[i].iov_base = const_cast<std::byte*>(
                messages[i].data()
             );
-            buffer_vectors[i].iov_len = messages[i].size();
+            this->buffer_vectors[i].iov_len = messages[i].size();
         }
+
+        std::size_t vector_count = pieces == 0 ? 1 : pieces;
+
+        this->message_header.msg_name = &this->destination.container.address;
+        this->message_header.msg_namelen = this->destination.length;
+        this->message_header.msg_iov = this->buffer_vectors.data();
+        this->message_header
+           .msg_iovlen = static_cast<decltype(msghdr{}.msg_iovlen)>(
+           vector_count
+        );
     }
 
     SocketWorker::SocketWorker(int socket_handle)
@@ -75,7 +162,7 @@ namespace rudp::platform::io::sys {
         return address.value();
     }
 
-    void SocketWorker::modify_socket_nonblock(int socket_handle) {
+    void SocketWorker::configure_descriptor(int socket_handle) {
         if (socket_handle < 0) {
             throw IOException(
                make_error_code(IOErrorCode::SocketModification),
@@ -83,20 +170,45 @@ namespace rudp::platform::io::sys {
             );
         }
 
-        int flags = ::fcntl(socket_handle, F_GETFL, 0);
-        if (flags < 0) {
-            throw SocketIOException(
-               errno,
-               make_error_code(IOErrorCode::SocketModification),
-               "Failed to retrieve socket flags"
-            );
-        }
+        add_descriptor_flag(
+           socket_handle,
+           F_GETFL,
+           F_SETFL,
+           O_NONBLOCK,
+           "non-blocking"
+        );
+        add_descriptor_flag(
+           socket_handle,
+           F_GETFD,
+           F_SETFD,
+           FD_CLOEXEC,
+           "close-on-exec"
+        );
+    }
 
-        if (::fcntl(socket_handle, F_SETFL, flags | O_NONBLOCK) < 0) {
+    void SocketWorker::enable_destination_info(
+       int socket_handle,
+       common::AddressFamily family
+    ) {
+        int enabled = 1;
+        int level = family == common::AddressFamily::IPv4 ? IPPROTO_IP
+                                                          : IPPROTO_IPV6;
+        int option = family == common::AddressFamily::IPv4 ? IP_PKTINFO
+                                                           : IPV6_RECVPKTINFO;
+
+        if (
+           ::setsockopt(
+              socket_handle,
+              level,
+              option,
+              &enabled,
+              sizeof(enabled)
+           ) < 0
+        ) {
             throw SocketIOException(
                errno,
                make_error_code(IOErrorCode::SocketModification),
-               "Failed to modify socket flags to nonblock"
+               "Failed to enable destination address reporting"
             );
         }
     }
@@ -116,7 +228,7 @@ namespace rudp::platform::io::sys {
                 throw SocketIOException(
                    error_code,
                    make_error_code(IOErrorCode::SocketModification),
-                   "Failed to enable single-address mode on IPv6 "
+                   "Failed to enable single-address mode on IPv6"
                 );
             }
         }
@@ -179,4 +291,4 @@ namespace rudp::platform::io::sys {
                 return false;
         }
     }
-}  // namespace rudp::platform::io::sys
+}  // namespace rudp::platform::io::internal::sys

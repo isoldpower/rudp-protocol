@@ -1,6 +1,8 @@
 #include "./socket_sys.hpp"
 
-namespace rudp::platform::io::sys {
+#include <utility>
+
+namespace rudp::platform::io::internal::sys {
 
     PacketInterpreter::PacketInterpreter(common::AddressFamily family)
         : address_family(family)
@@ -10,89 +12,80 @@ namespace rudp::platform::io::sys {
         return this->receive_buffer;
     }
 
-    SocketSendResult::SocketSendResult(const SuccessSend& data)
-        : real_value(data) {}
-    SocketSendResult::SocketSendResult(const ErrorSend& data)
-        : real_value(data) {}
+    SocketSendResult::SocketSendResult(std::optional<SendError> failure)
+        : failure(failure) {}
 
-    SocketSendResult SocketSendResult::with_error(SendErrorCode error_code) {
-        return SocketSendResult(ErrorSend{.error_code = error_code});
-    }
-    SocketSendResult SocketSendResult::with_success(common::TimePoint sent_at) {
-        return SocketSendResult(SuccessSend{.sent_at = sent_at});
+    SocketSendResult SocketSendResult::success() {
+        return SocketSendResult(std::nullopt);
     }
 
-    const ErrorSend* SocketSendResult::error() const {
-        return std::get_if<ErrorSend>(&this->real_value);
-    }
-
-    const SuccessSend* SocketSendResult::success() const {
-        return std::get_if<SuccessSend>(&this->real_value);
+    SocketSendResult SocketSendResult::with_error(
+       SendErrorCode code,
+       int system_error
+    ) {
+        return SocketSendResult(
+           SendError{.code = code, .system_error = system_error}
+        );
     }
 
     bool SocketSendResult::is_sent() const {
-        auto retrieve_sent = [](auto& result) { return result.is_sent; };
-
-        return std::visit(retrieve_sent, this->real_value);
+        return !this->failure.has_value();
     }
 
-    SocketReceiveResult::SocketReceiveResult(const SocketPacket& packet)
-        : packet(packet) {}
+    const SendError* SocketSendResult::error() const {
+        return this->failure.has_value() ? &*this->failure : nullptr;
+    }
 
-    SocketReceiveResult::SocketReceiveResult(SocketPacketNoData)
-        : packet(SocketPacketNoData{}) {}
-
-    SocketReceiveResult::SocketReceiveResult(ReceiveErrorCode error)
-        : packet(error) {}
+    SocketReceiveResult::SocketReceiveResult(Value value)
+        : value(std::move(value)) {}
 
     SocketReceiveResult SocketReceiveResult::no_data() {
-        return SocketReceiveResult{SocketPacketNoData{}};
+        return SocketReceiveResult(std::monostate{});
     }
 
     SocketReceiveResult SocketReceiveResult::with_data(
        const SocketPacket& packet
     ) {
-        return SocketReceiveResult{packet};
+        return SocketReceiveResult(packet);
     }
 
     SocketReceiveResult SocketReceiveResult::with_error(
-       ReceiveErrorCode error
+       ReceiveErrorCode code,
+       int system_error
     ) {
-        return SocketReceiveResult{error};
-    }
-
-    std::optional<ReceiveErrorCode> SocketReceiveResult::error() const {
-        if (auto* e = std::get_if<ReceiveErrorCode>(&this->packet)) {
-            return *e;
-        }
-
-        return std::nullopt;
+        return SocketReceiveResult(
+           ReceiveError{.code = code, .system_error = system_error}
+        );
     }
 
     bool SocketReceiveResult::is_empty() const {
-        return std::holds_alternative<SocketPacketNoData>(this->packet);
+        return std::holds_alternative<std::monostate>(this->value);
     }
 
     const SocketPacket* SocketReceiveResult::as_data() const {
-        return std::get_if<SocketPacket>(&this->packet);
+        return std::get_if<SocketPacket>(&this->value);
+    }
+
+    const ReceiveError* SocketReceiveResult::error() const {
+        return std::get_if<ReceiveError>(&this->value);
     }
 
     Socket::Socket(Socket&& other) noexcept
-        : socket_handle(std::exchange(other.socket_handle, invalid_handle))
-        , kind(other.kind)
+        : kind(other.kind)
         , family(other.family)
+        , socket_handle(std::exchange(other.socket_handle, invalid_handle))
         , local(std::move(other.local))
         , interpreter(std::move(other.interpreter)) {}
 
     Socket& Socket::operator=(Socket&& other) noexcept {
         if (this != &other) {
             this->close_if_open();
+            this->kind = other.kind;
+            this->family = other.family;
             this->socket_handle = std::exchange(
                other.socket_handle,
                invalid_handle
             );
-            this->kind = other.kind;
-            this->family = other.family;
             this->local = std::move(other.local);
             this->interpreter = std::move(other.interpreter);
         }
@@ -103,4 +96,16 @@ namespace rudp::platform::io::sys {
     Socket::~Socket() {
         this->close_if_open();
     }
-}  // namespace rudp::platform::io::sys
+
+    std::optional<common::IPEndpoint> Socket::get_local() const {
+        return this->local;
+    }
+
+    bool Socket::bound() const {
+        return this->local.has_value() && this->socket_handle != invalid_handle;
+    }
+
+    NativeHandle Socket::get_handle() const {
+        return this->socket_handle;
+    }
+}  // namespace rudp::platform::io::internal::sys

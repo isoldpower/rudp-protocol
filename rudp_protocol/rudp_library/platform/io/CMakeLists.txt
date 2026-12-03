@@ -10,12 +10,14 @@ target_include_directories(rudp_io
 target_sources(rudp_io PRIVATE
     src/exceptions.cpp
     src/link_poller.cpp
+    src/registration_key.cpp
     src/poller/poller_types.cpp)
 
 if (EMSCRIPTEN)
     # WebAssembly-specific linkage process.
     target_sources(rudp_io PRIVATE
         src/poller/browser/browser_poller.cpp
+        src/link/browser_factories.cpp
         src/link/base/web_link.cpp
         src/link/webrtc_link.cpp
         src/link/webtransport_link.cpp)
@@ -25,6 +27,7 @@ else()
         src/link/base/socket_link.cpp
         src/link/udp_link.cpp
         src/link/raw_ip_link.cpp
+        src/link/native_factories.cpp
         src/sys/xplatform/native_socket_types.cpp
         src/sys/socket_sys.cpp)
 
@@ -41,10 +44,16 @@ else()
             src/sys/posix/socket_sys_posix.cpp
             src/sys/posix/socket_types.cpp
             src/poller/freebsd/kqueue_poller.cpp)
+
+        # Exposes RFC 3542 IPv6 socket options (IPV6_RECVPKTINFO, IPV6_PKTINFO).
+        if (APPLE)
+            target_compile_definitions(rudp_io PRIVATE __APPLE_USE_RFC_3542)
+        endif()
     else()
         # Linux-specific linkage process.
-        target_soruces(rudp_io PRIVATE
+        target_sources(rudp_io PRIVATE
             src/sys/posix/socket_sys_posix.cpp
+            src/sys/posix/socket_types.cpp
             src/poller/linux/epoll_poller.cpp)
     endif()
 endif()

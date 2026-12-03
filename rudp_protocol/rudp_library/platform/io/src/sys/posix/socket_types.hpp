@@ -1,22 +1,32 @@
 #pragma once
 
-#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
 
+#include <array>
+#include <cstdint>
+#include <optional>
 #include <rudp/common/envelope.hpp>
-#include <rudp/platform/io/exceptions.hpp>
 #include <span>
 
 #include "../xplatform/native_socket_types.hpp"
 
-namespace rudp::platform::io::sys {
+namespace rudp::platform::io::internal::sys {
+
+    constexpr std::size_t CONTROL_BUFFER_SIZE = 128;
 
     struct ReceivedIPPacket {
     public:
         DualAddress sender{};
         iovec buffer_vector{};
+        alignas(cmsghdr) std::array<std::byte, CONTROL_BUFFER_SIZE> control{};
         msghdr message_header{};
 
         explicit ReceivedIPPacket(std::span<std::byte> buffer);
+
+        [[nodiscard]] std::optional<common::IPEndpoint> destination(
+           std::uint16_t local_port
+        ) const;
 
         ReceivedIPPacket(const ReceivedIPPacket&) = delete;
         ReceivedIPPacket& operator=(const ReceivedIPPacket&) = delete;
@@ -29,7 +39,7 @@ namespace rudp::platform::io::sys {
         msghdr message_header{};
 
         explicit SendIPPacket(
-           DualAddress& address,
+           const DualAddress& address,
            const common::AnonymousEnvelopeSet& messages
         );
 
@@ -50,7 +60,12 @@ namespace rudp::platform::io::sys {
            std::optional<DualAddress> address
         );
 
-        static void modify_socket_nonblock(int socket_handle);
+        static void configure_descriptor(int socket_handle);
+
+        static void enable_destination_info(
+           int socket_handle,
+           common::AddressFamily family
+        );
 
     protected:
         int socket_handle;
@@ -80,4 +95,4 @@ namespace rudp::platform::io::sys {
         bool clear_all_ports(DualAddress& address);
     };
 
-}  // namespace rudp::platform::io::sys
+}  // namespace rudp::platform::io::internal::sys

@@ -1,37 +1,49 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
+#include <optional>
+#include <rudp/platform/io/detail/registration_key.hpp>
 #include <rudp/platform/io/link_poller.hpp>
 #include <rudp/platform/io/network_link.hpp>
+#include <unordered_map>
 
-namespace rudp::platform::io {
+namespace rudp::platform::io::internal {
 
     constexpr std::size_t EVENTS_BUFFER_WIDTH = 64;
-    constexpr int WAKE_IDENTIFIER = -99;
-
-    using kevent_t = struct kevent;
-    using timespec_t = struct timespec;
 
     struct RegisteredEvent {
     public:
-        LinkListener& reactions;
-        NetworkLink& link;
-
-        static RegisteredEvent from_listener(
-           LinkListener& listener,
-           NetworkLink& link
-        );
+        std::reference_wrapper<LinkListener> reactions;
+        std::reference_wrapper<NetworkLink> link;
+        detail::Generation generation;
     };
 
-    struct PollTimeout {
+    class PollerRegistrar {
     public:
-        std::optional<timespec_t> timeout;
+        using Dictionary = std::unordered_map<LinkId, RegisteredEvent>;
 
-        static PollTimeout from_duration(
-           std::optional<common::Duration> duration
+        struct Diff {
+        public:
+            Dictionary::iterator inserted;
+            std::optional<RegisteredEvent> previous;
+        };
+
+        Diff register_event(
+           LinkId link_id,
+           NetworkLink& link,
+           LinkListener& listener
         );
 
-        [[nodiscard]] timespec_t* get();
+        void rollback(const Diff& diff) noexcept;
+
+        bool unregister(const detail::RegistrationKey& registration) noexcept;
+
+        RegisteredEvent* find(LinkId link_id) noexcept;
+
+    private:
+        detail::Generation counter{1};
+        Dictionary entries;
     };
 
-}  // namespace rudp::platform::io
+}  // namespace rudp::platform::io::internal

@@ -1,8 +1,17 @@
+#include <array>
+#include <charconv>
 #include <cstddef>
+#include <cstring>
+#include <exception>
+#include <format>
 #include <iostream>
+#include <memory>
 #include <rudp/common/endpoint.hpp>
 #include <rudp/platform/io/factories.hpp>
+#include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 using namespace rudp::platform::io;
 using namespace rudp::common;
@@ -13,25 +22,30 @@ void initialize_and_send(uint16_t);
 void start_listening();
 
 auto main(int argc, char* argv[]) -> int {
-    if (argc >= 2 && std::string{argv[1]} == "server") {
-        std::cout << "Starting program in SERVER mode\n";
-        start_listening();
-    } else {
-        uint16_t port_number = SERVER_PORTS[0];
-        if (argc >= 2) {
-            std::from_chars(
-               argv[1],
-               argv[1] + std::strlen(argv[1]),
+    try {
+        if (argc >= 2 && std::string{argv[1]} == "server") {
+            std::cout << "Starting program in SERVER mode\n";
+            start_listening();
+        } else {
+            uint16_t port_number = SERVER_PORTS[0];
+            if (argc >= 2) {
+                std::from_chars(
+                   argv[1],
+                   argv[1] + std::strlen(argv[1]),
+                   port_number
+                );
+            }
+
+            std::cout << std::format(
+               "Starting program in CLIENT mode with target PORT {}\n",
                port_number
             );
+
+            initialize_and_send(port_number);
         }
-
-        std::cout << std::format(
-           "Starting program in CLIENT mode with target PORT {}\n",
-           port_number
-        );
-
-        initialize_and_send(port_number);
+    } catch (const std::exception& error) {
+        std::cerr << std::format("Fatal error: {}\n", error.what());
+        return 1;
     }
 
     return 0;
@@ -52,7 +66,14 @@ void initialize_and_send(uint16_t port_number) {
     std::array<AnonymousEnvelope, 1> envelopes{message};
     AnonymousEnvelopeSet messages = envelopes;
 
-    send_link->send_message(destination, messages);
+    SendResult result = send_link->send_message(destination, messages);
+    if (!result.ok()) {
+        std::cerr << std::format(
+           "Send failed with status {}: {}\n",
+           static_cast<int>(result.status),
+           result.error.message()
+        );
+    }
 }
 
 class ConsoleLinkListener : public LinkListener {
@@ -95,8 +116,9 @@ public:
         const IPEndpoint* ip_endpoint = endpoint.as_ip();
 
         std::cerr << std::format(
-           "Error (PORT {}) couldnt receive the message\n",
-           ip_endpoint->port()
+           "Error (PORT {}) couldn't receive the message: {}\n",
+           ip_endpoint->port(),
+           error.message()
         );
     }
 };

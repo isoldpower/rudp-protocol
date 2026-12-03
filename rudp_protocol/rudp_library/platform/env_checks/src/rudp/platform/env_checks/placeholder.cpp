@@ -1,7 +1,5 @@
-#include <rudp/platform/env_checks/placeholder.hpp>
-
 #include <iostream>
-
+#include <rudp/platform/env_checks/placeholder.hpp>
 
 namespace rudp::platform::env_checks {
 
@@ -9,4 +7,4 @@ namespace rudp::platform::env_checks {
         return std::cout.good();
     }
 
-} // namespace rudp::platform::env_checks
+}  // namespace rudp::platform::env_checks

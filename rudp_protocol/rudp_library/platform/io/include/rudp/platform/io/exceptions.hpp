@@ -2,6 +2,7 @@
 
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 namespace rudp::platform::io {
 
@@ -21,6 +22,7 @@ namespace rudp::platform::io {
         QueueWait = 13,
         QueueMessageMalformed = 14,
         QueueWake = 15,
+        PacketMalformed = 16,
 
         UnknownException = 255,
     };
@@ -39,14 +41,20 @@ namespace rudp::platform::io {
         using std::system_error::system_error;
     };
 
-    class SocketIOException : IOException {
+    class SocketIOException : public IOException {
     public:
         SocketIOException(int source_errno, std::error_code code);
         SocketIOException(
            int source_errno,
            std::error_code code,
-           std::string message
+           const std::string& message
         );
+
+        [[nodiscard]] int source_errno() const noexcept;
+        [[nodiscard]] std::error_code system_code() const noexcept;
+
+    private:
+        int errno_value;
     };
 }  // namespace rudp::platform::io
 

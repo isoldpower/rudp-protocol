@@ -1,12 +1,20 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <rudp/common/endpoint.hpp>
 #include <rudp/common/envelope.hpp>
-#include <rudp/common/time.hpp>
+#include <system_error>
 
 namespace rudp::platform::io {
 
-    enum class SendStatus : uint8_t {
+    using NativeHandle = std::intptr_t;
+    using LinkId = std::intptr_t;
+
+    constexpr NativeHandle invalid_handle = -1;
+
+    enum class SendStatus : std::uint8_t {
         Sent,
         WouldBlock,
         PeerUnreachable,
@@ -24,11 +32,12 @@ namespace rudp::platform::io {
         }
     };
 
-    enum class ReceiveStatus : uint8_t {
+    enum class ReceiveStatus : std::uint8_t {
         Received = 0,
         Empty = 1,
         Busy = 2,
         Closed = 3,
+        Failed = 4,
     };
 
     struct ReceivedPacket {
@@ -41,18 +50,13 @@ namespace rudp::platform::io {
     struct ReceiveResult {
     public:
         std::optional<ReceivedPacket> message;
-        ReceiveStatus status;
+        ReceiveStatus status = ReceiveStatus::Empty;
         std::error_code error;
 
         bool ok() const {
             return this->status == ReceiveStatus::Received;
         }
     };
-
-    using NativeHandle = std::intptr_t;
-    using LinkId = std::intptr_t;
-
-    constexpr NativeHandle invalid_handle = -1;
 
     class NetworkLink {
     public:
@@ -66,12 +70,11 @@ namespace rudp::platform::io {
         virtual ReceiveResult try_receive() = 0;
 
         virtual constexpr std::size_t max_payload() const = 0;
+
         virtual const common::NetworkEndpoint& local_endpoint() const = 0;
 
-    private:
         virtual NativeHandle native_handle() const {
             return invalid_handle;
         }
-        friend class LinkPoller;
     };
 }  // namespace rudp::platform::io

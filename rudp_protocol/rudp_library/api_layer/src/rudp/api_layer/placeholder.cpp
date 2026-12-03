@@ -1,11 +1,14 @@
 #include <rudp/api_layer/placeholder.h>
 
 #include <iostream>
-#include <string>
 #include <rudp/transport/placeholder.hpp>
+#include <string>
 
-
-extern "C" void say_hello_n_times(char* name, std::size_t length, std::size_t count) {
+extern "C" void say_hello_n_times(
+   char* name,
+   std::size_t length,
+   std::size_t count
+) {
     try {
         std::string string_name(name, length);
 
