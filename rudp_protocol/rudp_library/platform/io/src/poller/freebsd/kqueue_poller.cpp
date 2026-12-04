@@ -14,6 +14,7 @@
 #include <rudp/platform/io/exceptions.hpp>
 #include <rudp/platform/io/factories.hpp>
 #include <rudp/platform/io/link_poller.hpp>
+#include <span>
 
 #include "../poller_types.hpp"
 
@@ -36,7 +37,7 @@ namespace rudp::platform::io {
                     return PollTimeout{.timeout = std::nullopt};
                 }
 
-                common::Duration clamped = std::max(
+                const common::Duration clamped = std::max(
                    *duration,
                    common::Duration::zero()
                 );
@@ -53,6 +54,11 @@ namespace rudp::platform::io {
             KqueuePoller();
             ~KqueuePoller() override;
 
+            KqueuePoller(const KqueuePoller&) = delete;
+            KqueuePoller& operator=(const KqueuePoller&) = delete;
+            KqueuePoller(KqueuePoller&&) = delete;
+            KqueuePoller& operator=(KqueuePoller&&) = delete;
+
             [[nodiscard]] PollerRegistration add_to_bus(
                NetworkLink& link,
                LinkListener& listener
@@ -60,16 +66,17 @@ namespace rudp::platform::io {
             void wait(std::optional<common::Duration> timeout) override;
             void wake() override;
 
+        protected:
+            void remove_from_bus(
+               detail::RegistrationKey registration
+            ) noexcept override;
+
         private:
             int kqueue_handle{invalid_kqueue};
             std::array<kevent_t, internal::EVENTS_BUFFER_WIDTH> events_buffer{};
             internal::PollerRegistrar registrar;
 
-            void remove_from_bus(
-               detail::RegistrationKey registration
-            ) noexcept override;
-
-            void add_wake_trigger();
+            void add_wake_trigger() const;
             void dispatch(const kevent_t& received);
             void close_if_open() noexcept;
 
@@ -94,7 +101,7 @@ namespace rudp::platform::io {
            NetworkLink& link,
            LinkListener& listener
         ) {
-            LinkId link_id = link.native_handle();
+            const LinkId link_id = link.native_handle();
             if (link_id == invalid_handle) {
                 throw IOException(
                    make_error_code(IOErrorCode::ContractViolation),
@@ -103,7 +110,8 @@ namespace rudp::platform::io {
             }
 
             auto diff = this->registrar.register_event(link_id, link, listener);
-            detail::Generation generation = diff.inserted->second.generation;
+            const detail::Generation generation = diff.inserted->second
+                                                     .generation;
 
             kevent_t event{};
             EV_SET(
@@ -118,7 +126,7 @@ namespace rudp::platform::io {
             if (
                ::kevent(this->kqueue_handle, &event, 1, nullptr, 0, nullptr) < 0
             ) {
-                int kevent_error = errno;
+                const int kevent_error = errno;
                 this->registrar.rollback(diff);
                 throw SocketIOException(
                    kevent_error,
@@ -151,8 +159,10 @@ namespace rudp::platform::io {
         }
 
         void KqueuePoller::wait(std::optional<common::Duration> timeout) {
-            PollTimeout poll_timeout = PollTimeout::from_duration(timeout);
-            int events_count = ::kevent(
+            const PollTimeout poll_timeout = PollTimeout::from_duration(
+               timeout
+            );
+            const int events_count = ::kevent(
                this->kqueue_handle,
                nullptr,
                0,
@@ -162,7 +172,7 @@ namespace rudp::platform::io {
             );
 
             if (events_count < 0) {
-                int wait_error = errno;
+                const int wait_error = errno;
                 if (wait_error == EINTR) {
                     return;
                 }
@@ -175,8 +185,15 @@ namespace rudp::platform::io {
             }
 
             auto alive = this->liveness();
-            for (int i = 0; i < events_count && !alive.expired(); i++) {
-                const kevent_t received = this->events_buffer[i];
+            const auto ready_count = static_cast<std::size_t>(events_count);
+            const std::span<const kevent_t> ready(
+               this->events_buffer.data(),
+               ready_count
+            );
+            for (const kevent_t received : ready) {
+                if (alive.expired()) {
+                    break;
+                }
                 if (received.filter == EVFILT_USER) {
                     continue;
                 }
@@ -208,7 +225,7 @@ namespace rudp::platform::io {
             }
         }
 
-        void KqueuePoller::add_wake_trigger() {
+        void KqueuePoller::add_wake_trigger() const {
             kevent_t event{};
             EV_SET(
                &event,
@@ -274,7 +291,7 @@ namespace rudp::platform::io {
         }
 
         int KqueuePoller::open_kqueue() {
-            int handle = ::kqueue();
+            const int handle = ::kqueue();
             if (handle < 0) {
                 throw SocketIOException(
                    errno,
@@ -284,7 +301,7 @@ namespace rudp::platform::io {
             }
 
             if (::fcntl(handle, F_SETFD, FD_CLOEXEC) < 0) {
-                int fcntl_error = errno;
+                const int fcntl_error = errno;
                 ::close(handle);
                 throw SocketIOException(
                    fcntl_error,

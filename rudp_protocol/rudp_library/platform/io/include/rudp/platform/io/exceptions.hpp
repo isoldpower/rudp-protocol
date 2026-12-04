@@ -1,12 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <system_error>
 #include <type_traits>
 
 namespace rudp::platform::io {
 
-    enum class IOErrorCode {
+    enum class IOErrorCode : std::uint8_t {
         NotImplemented = 1,
         ContractViolation = 2,
         SocketInitialization = 3,

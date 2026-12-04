@@ -72,6 +72,11 @@ namespace rudp::platform::io::internal::sys {
         virtual ~PacketInterpreter() = default;
         explicit PacketInterpreter(common::AddressFamily family);
 
+        PacketInterpreter(const PacketInterpreter&) = delete;
+        PacketInterpreter& operator=(const PacketInterpreter&) = delete;
+        PacketInterpreter(PacketInterpreter&&) = delete;
+        PacketInterpreter& operator=(PacketInterpreter&&) = delete;
+
         virtual std::optional<ResolvedSocketPacket> resolve_buffer(
            std::size_t bytes_received
         ) const = 0;
@@ -79,8 +84,8 @@ namespace rudp::platform::io::internal::sys {
         EnvelopeReceiveBuffer& get_receiver();
 
     protected:
-        const common::AddressFamily address_family;
-        EnvelopeReceiveBuffer receive_buffer;
+        common::AddressFamily address_family;
+        EnvelopeReceiveBuffer receive_buffer{{}};
     };
 
     class SocketReceiveResult {
@@ -120,9 +125,9 @@ namespace rudp::platform::io::internal::sys {
         void bind_socket(const common::IPEndpoint& local);
 
         SocketSendResult send_over_socket(
-           const common::IPEndpoint& destination,
+           const common::IPEndpoint& endpoint,
            const common::AnonymousEnvelopeSet& message_pieces
-        );
+        ) const;
 
         SocketReceiveResult receive_on_socket();
 

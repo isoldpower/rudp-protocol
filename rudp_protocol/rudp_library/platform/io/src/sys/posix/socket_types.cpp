@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <format>
@@ -33,7 +34,7 @@ namespace rudp::platform::io::internal::sys {
            int flag,
            const char* description
         ) {
-            int flags = ::fcntl(socket_handle, get_command, 0);
+            const int flags = ::fcntl(socket_handle, get_command, 0);
             if (flags < 0) {
                 throw SocketIOException(
                    errno,
@@ -76,10 +77,10 @@ namespace rudp::platform::io::internal::sys {
             return std::nullopt;
         }
 
-        auto* header = const_cast<msghdr*>(&this->message_header);
+        msghdr header = this->message_header;
         for (
-           cmsghdr* message = CMSG_FIRSTHDR(header); message != nullptr;
-           message = CMSG_NXTHDR(header, message)
+           cmsghdr* message = CMSG_FIRSTHDR(&header); message != nullptr;
+           message = CMSG_NXTHDR(&header, message)
         ) {
             if (
                message->cmsg_level == IPPROTO_IP &&
@@ -127,15 +128,20 @@ namespace rudp::platform::io::internal::sys {
        const common::AnonymousEnvelopeSet& messages
     )
         : destination(address) {
-        std::size_t pieces = checked_size(messages);
-        for (std::size_t i = 0; i < pieces; ++i) {
-            this->buffer_vectors[i].iov_base = const_cast<std::byte*>(
-               messages[i].data()
-            );
-            this->buffer_vectors[i].iov_len = messages[i].size();
-        }
+        const std::size_t pieces = checked_size(messages);
+        std::ranges::transform(
+           messages,
+           this->buffer_vectors.begin(),
+           [](const common::AnonymousEnvelope& piece) {
+               return iovec{
+                  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+                  .iov_base = const_cast<std::byte*>(piece.data()),
+                  .iov_len = piece.size(),
+               };
+           }
+        );
 
-        std::size_t vector_count = pieces == 0 ? 1 : pieces;
+        const std::size_t vector_count = pieces == 0 ? 1 : pieces;
 
         this->message_header.msg_name = &this->destination.container.address;
         this->message_header.msg_namelen = this->destination.length;
@@ -190,11 +196,12 @@ namespace rudp::platform::io::internal::sys {
        int socket_handle,
        common::AddressFamily family
     ) {
-        int enabled = 1;
-        int level = family == common::AddressFamily::IPv4 ? IPPROTO_IP
-                                                          : IPPROTO_IPV6;
-        int option = family == common::AddressFamily::IPv4 ? IP_PKTINFO
-                                                           : IPV6_RECVPKTINFO;
+        const int enabled = 1;
+        const int level = family == common::AddressFamily::IPv4 ? IPPROTO_IP
+                                                                : IPPROTO_IPV6;
+        const int option = family == common::AddressFamily::IPv4
+                              ? IP_PKTINFO
+                              : IPV6_RECVPKTINFO;
 
         if (
            ::setsockopt(
@@ -220,7 +227,7 @@ namespace rudp::platform::io::internal::sys {
        const common::IPEndpoint& local_endpoint
     ) {
         auto build_result = DualAddress::from_ip_endpoint(local_endpoint);
-        DualAddress dual_address = this->check_valid_address(build_result);
+        DualAddress dual_address = check_valid_address(build_result);
 
         if (local_endpoint.is_ipv6()) {
             int error_code = 0;
@@ -244,8 +251,8 @@ namespace rudp::platform::io::internal::sys {
            this->socket_handle >= 0 &&
            address.container.storage.ss_family == AF_INET6
         ) {
-            int is_simplex = 1;
-            int set_result = ::setsockopt(
+            const int is_simplex = 1;
+            const int set_result = ::setsockopt(
                this->socket_handle,
                IPPROTO_IPV6,
                IPV6_V6ONLY,
@@ -267,7 +274,7 @@ namespace rudp::platform::io::internal::sys {
        const common::IPEndpoint& local_endpoint
     ) {
         auto build_result = DualAddress::from_ip_endpoint(local_endpoint);
-        DualAddress dual_address = this->check_valid_address(build_result);
+        DualAddress dual_address = check_valid_address(build_result);
         if (!clear_all_ports(dual_address)) {
             throw IOException(
                make_error_code(IOErrorCode::ContractViolation),

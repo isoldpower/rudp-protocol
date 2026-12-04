@@ -22,6 +22,13 @@ namespace rudp::platform::io {
            NetworkLink& source_link,
            std::error_code error_code
         ) = 0;
+
+    protected:
+        LinkListener() = default;
+        LinkListener(const LinkListener&) = default;
+        LinkListener& operator=(const LinkListener&) = default;
+        LinkListener(LinkListener&&) = default;
+        LinkListener& operator=(LinkListener&&) = default;
     };
 
     class LinkPoller {

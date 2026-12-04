@@ -5,8 +5,7 @@
 namespace rudp::platform::io::internal::sys {
 
     PacketInterpreter::PacketInterpreter(common::AddressFamily family)
-        : address_family(family)
-        , receive_buffer({}) {}
+        : address_family(family) {}
 
     EnvelopeReceiveBuffer& PacketInterpreter::get_receiver() {
         return this->receive_buffer;
@@ -37,7 +36,7 @@ namespace rudp::platform::io::internal::sys {
     }
 
     SocketReceiveResult::SocketReceiveResult(Value value)
-        : value(std::move(value)) {}
+        : value(value) {}
 
     SocketReceiveResult SocketReceiveResult::no_data() {
         return SocketReceiveResult(std::monostate{});
@@ -74,7 +73,7 @@ namespace rudp::platform::io::internal::sys {
         : kind(other.kind)
         , family(other.family)
         , socket_handle(std::exchange(other.socket_handle, invalid_handle))
-        , local(std::move(other.local))
+        , local(other.local)
         , interpreter(std::move(other.interpreter)) {}
 
     Socket& Socket::operator=(Socket&& other) noexcept {
@@ -86,7 +85,7 @@ namespace rudp::platform::io::internal::sys {
                other.socket_handle,
                invalid_handle
             );
-            this->local = std::move(other.local);
+            this->local = other.local;
             this->interpreter = std::move(other.interpreter);
         }
 

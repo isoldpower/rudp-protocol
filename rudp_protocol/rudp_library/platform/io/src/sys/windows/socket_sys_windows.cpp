@@ -13,22 +13,22 @@ namespace rudp::platform::io::internal::sys {
         }
     }  // namespace
 
-    Socket Socket::open_udp_socket(common::AddressFamily) {
+    Socket Socket::open_udp_socket(common::AddressFamily /*family*/) {
         throw_not_implemented();
     }
 
-    Socket Socket::open_raw_socket(common::AddressFamily) {
+    Socket Socket::open_raw_socket(common::AddressFamily /*family*/) {
         throw_not_implemented();
     }
 
-    void Socket::bind_socket(const common::IPEndpoint&) {
+    void Socket::bind_socket(const common::IPEndpoint& /*local_endpoint*/) {
         throw_not_implemented();
     }
 
     SocketSendResult Socket::send_over_socket(
-       const common::IPEndpoint& /*destination*/,
+       const common::IPEndpoint& /*endpoint*/,
        const common::AnonymousEnvelopeSet& /*message_pieces*/
-    ) {
+    ) const {
         throw_not_implemented();
     }
 

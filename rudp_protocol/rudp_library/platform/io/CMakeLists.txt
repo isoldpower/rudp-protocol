@@ -58,6 +58,32 @@ else()
     endif()
 endif()
 
+if (BUILD_TESTING)
+    add_executable(rudp_io_tests
+        tests/main_test.cpp)
+
+    if (NOT EMSCRIPTEN)
+        if (WIN32)
+            target_sources(rudp_io_tests PRIVATE
+                tests/windows_test.cpp)
+        elseif (APPLE OR CMAKE_SYSTEM_NAME MATCHES "BSD")
+            target_sources(rudp_io_tests PRIVATE
+                tests/apple_test.cpp)
+        else()
+            target_sources(rudp_io_tests PRIVATE
+                tests/linux_test.cpp)
+        endif()
+    endif()
+
+    target_link_libraries(rudp_io_tests PRIVATE
+        GTest::gtest_main
+        rudp_io
+        cxx_setup)
+
+    include(GoogleTest)
+    gtest_discover_tests(rudp_io_tests)
+endif()
+
 target_link_libraries(rudp_io
     PUBLIC rudp_common
     PRIVATE cxx_setup)

@@ -28,8 +28,11 @@ namespace rudp::platform::io::internal::sys {
            std::uint16_t local_port
         ) const;
 
+        ~ReceivedIPPacket() = default;
         ReceivedIPPacket(const ReceivedIPPacket&) = delete;
         ReceivedIPPacket& operator=(const ReceivedIPPacket&) = delete;
+        ReceivedIPPacket(ReceivedIPPacket&&) = delete;
+        ReceivedIPPacket& operator=(ReceivedIPPacket&&) = delete;
     };
 
     struct SendIPPacket {
@@ -43,14 +46,22 @@ namespace rudp::platform::io::internal::sys {
            const common::AnonymousEnvelopeSet& messages
         );
 
+        ~SendIPPacket() = default;
         SendIPPacket(const SendIPPacket&) = delete;
         SendIPPacket& operator=(const SendIPPacket&) = delete;
+        SendIPPacket(SendIPPacket&&) = delete;
+        SendIPPacket& operator=(SendIPPacket&&) = delete;
     };
 
     class SocketWorker {
     public:
         explicit SocketWorker(int socket_handle);
         virtual ~SocketWorker() = default;
+
+        SocketWorker(const SocketWorker&) = delete;
+        SocketWorker& operator=(const SocketWorker&) = delete;
+        SocketWorker(SocketWorker&&) = delete;
+        SocketWorker& operator=(SocketWorker&&) = delete;
 
         virtual DualAddress prepare_socket(
            const common::IPEndpoint& local_endpoint

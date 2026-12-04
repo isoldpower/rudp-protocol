@@ -136,9 +136,9 @@ namespace rudp::platform::io::internal::sys {
                 }
 
                 auto first_byte = std::to_integer<std::size_t>(
-                   this->receive_buffer[0]
+                   this->receive_buffer.front()
                 );
-                std::size_t version = first_byte >> 4;
+                const std::size_t version = first_byte >> 4;
                 std::size_t header_size = (first_byte & 0x0F) * 4;
                 if (
                    version != 4 || header_size < IPV4_MIN_HEADER_SIZE ||

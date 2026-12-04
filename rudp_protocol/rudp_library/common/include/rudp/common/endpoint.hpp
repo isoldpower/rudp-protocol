@@ -162,7 +162,7 @@ struct std::hash<rudp::common::IPEndpointBase<Family>> {
     size_t operator()(
        const rudp::common::IPEndpointBase<Family>& endpoint
     ) const noexcept {
-        std::size_t family_hash = static_cast<std::size_t>(endpoint.family);
+        auto family_hash = static_cast<std::size_t>(endpoint.family);
         std::size_t port_hash = std::hash<uint16_t>{}(endpoint.port);
 
         std::size_t hash = port_hash ^ (family_hash
@@ -185,13 +185,14 @@ struct std::hash<rudp::common::IPEndpoint> {
     std::size_t operator()(
        const rudp::common::IPEndpoint& endpoint
     ) const noexcept {
-        auto visitor_hash = [](const auto& inner_endpoint) {
-            return std::hash<std::remove_cvref_t<decltype(inner_endpoint)>>{}(
-               inner_endpoint
-            );
-        };
+        if (const auto* ipv4 = endpoint.as_ipv4()) {
+            return std::hash<rudp::common::IPv4Endpoint>{}(*ipv4);
+        }
+        if (const auto* ipv6 = endpoint.as_ipv6()) {
+            return std::hash<rudp::common::IPv6Endpoint>{}(*ipv6);
+        }
 
-        return endpoint.visit(visitor_hash);
+        return 0;
     }
 };
 
@@ -209,13 +210,14 @@ struct std::hash<rudp::common::NetworkEndpoint> {
     std::size_t operator()(
        const rudp::common::NetworkEndpoint& endpoint
     ) const noexcept {
-        auto visitor_hash = [](const auto& inner_endpoint) {
-            return std::hash<std::remove_cvref_t<decltype(inner_endpoint)>>{}(
-               inner_endpoint
-            );
-        };
+        if (const auto* ip = endpoint.as_ip()) {
+            return std::hash<rudp::common::IPEndpoint>{}(*ip) * 31;
+        }
+        if (const auto* session = endpoint.as_session()) {
+            return (std::hash<rudp::common::SessionEndpoint>{}(*session) * 31) +
+                   1;
+        }
 
-        std::size_t kind = endpoint.is_ip() ? 0 : 1;
-        return endpoint.visit(visitor_hash) * 31 + kind;
+        return 0;
     }
 };

@@ -24,7 +24,7 @@ namespace rudp::platform::io {
 
     struct SendResult {
     public:
-        SendStatus status;
+        SendStatus status = SendStatus::Failed;
         std::error_code error;
 
         bool ok() const {
@@ -62,6 +62,11 @@ namespace rudp::platform::io {
     public:
         virtual ~NetworkLink() = default;
         NetworkLink() = default;
+
+        NetworkLink(const NetworkLink&) = delete;
+        NetworkLink& operator=(const NetworkLink&) = delete;
+        NetworkLink(NetworkLink&&) = delete;
+        NetworkLink& operator=(NetworkLink&&) = delete;
 
         virtual SendResult send_message(
            const common::NetworkEndpoint& destination,

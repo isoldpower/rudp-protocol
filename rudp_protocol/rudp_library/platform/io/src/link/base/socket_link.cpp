@@ -1,5 +1,6 @@
 #include "./socket_link.hpp"
 
+#include <optional>
 #include <rudp/platform/io/exceptions.hpp>
 #include <utility>
 
@@ -36,6 +37,18 @@ namespace rudp::platform::io::internal {
 
             return make_error_code(IOErrorCode::PacketMalformed);
         }
+
+        common::IPEndpoint bound_endpoint(const sys::Socket& socket) {
+            std::optional<common::IPEndpoint> endpoint = socket.get_local();
+            if (!endpoint.has_value()) {
+                throw IOException(
+                   make_error_code(IOErrorCode::NotReady),
+                   "Socket has no local endpoint after bind"
+                );
+            }
+
+            return *endpoint;
+        }
     }  // namespace
 
     SocketLink::SocketLink(
@@ -43,7 +56,7 @@ namespace rudp::platform::io::internal {
        const common::IPEndpoint& local_endpoint
     )
         : bound_socket(bind_to(std::move(socket), local_endpoint))
-        , local(*this->bound_socket.get_local()) {}
+        , local(bound_endpoint(this->bound_socket)) {}
 
     SendResult SocketLink::send_message(
        const common::NetworkEndpoint& destination,
@@ -59,10 +72,11 @@ namespace rudp::platform::io::internal {
             };
         }
 
-        sys::SocketSendResult send_result = this->bound_socket.send_over_socket(
-           *ip_destination,
-           messages
-        );
+        const sys::SocketSendResult send_result = this->bound_socket
+                                                     .send_over_socket(
+                                                        *ip_destination,
+                                                        messages
+                                                     );
         if (send_result.is_sent()) {
             return SendResult{.status = SendStatus::Sent, .error = {}};
         }

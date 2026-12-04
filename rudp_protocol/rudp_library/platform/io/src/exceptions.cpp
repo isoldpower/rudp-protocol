@@ -54,7 +54,7 @@ namespace rudp::platform::io {
     }
 
     const std::error_category& io_category() noexcept {
-        static IOErrorCategory instance;
+        static const IOErrorCategory instance;
         return instance;
     }
 

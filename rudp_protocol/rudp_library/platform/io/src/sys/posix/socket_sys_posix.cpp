@@ -78,7 +78,11 @@ namespace rudp::platform::io::internal::sys {
            int protocol,
            const char* description
         ) {
-            int handle = ::socket(family_to_proto(family), type, protocol);
+            const int handle = ::socket(
+               family_to_proto(family),
+               type,
+               protocol
+            );
             if (handle < 0) {
                 throw SocketIOException(
                    errno,
@@ -92,25 +96,25 @@ namespace rudp::platform::io::internal::sys {
     }  // namespace
 
     Socket Socket::open_udp_socket(common::AddressFamily family) {
-        int handle = open_descriptor(
+        const int handle = open_descriptor(
            family,
            SOCK_DGRAM,
            IPPROTO_UDP,
            "Error occurred while trying to open UDP socket"
         );
 
-        return Socket(SocketKind::UDP, family, handle);
+        return {SocketKind::UDP, family, handle};
     }
 
     Socket Socket::open_raw_socket(common::AddressFamily family) {
-        int handle = open_descriptor(
+        const int handle = open_descriptor(
            family,
            SOCK_RAW,
            IPPROTO_EXPERIMENTAL,
            "Error occurred while trying to open Raw socket"
         );
 
-        return Socket(SocketKind::Raw, family, handle);
+        return {SocketKind::Raw, family, handle};
     }
 
     Socket::Socket(
@@ -137,12 +141,14 @@ namespace rudp::platform::io::internal::sys {
                make_error_code(IOErrorCode::NotDefined),
                "Trying to bind OS socket to non-initialized ::Socket"
             );
-        } else if (this->bound()) {
+        }
+        if (this->bound()) {
             throw IOException(
                make_error_code(IOErrorCode::SocketBind),
                "Socket is already bound"
             );
-        } else if (local_endpoint.get_family() != this->family) {
+        }
+        if (local_endpoint.get_family() != this->family) {
             throw IOException(
                make_error_code(IOErrorCode::SocketBind),
                "Mismatch between Socket's and Endpoint's AddressFamilies"
@@ -153,7 +159,7 @@ namespace rudp::platform::io::internal::sys {
            this->kind,
            fd(this->socket_handle)
         );
-        DualAddress address = worker->prepare_socket(local_endpoint);
+        const DualAddress address = worker->prepare_socket(local_endpoint);
         SocketWorker::enable_destination_info(
            fd(this->socket_handle),
            this->family
@@ -203,7 +209,7 @@ namespace rudp::platform::io::internal::sys {
     SocketSendResult Socket::send_over_socket(
        const common::IPEndpoint& endpoint,
        const common::AnonymousEnvelopeSet& message_pieces
-    ) {
+    ) const {
         if (!this->bound()) {
             throw IOException(
                make_error_code(IOErrorCode::NotReady),
@@ -211,10 +217,10 @@ namespace rudp::platform::io::internal::sys {
             );
         }
 
-        DualAddress destination_addr = SocketWorker::check_valid_address(
+        const DualAddress destination_addr = SocketWorker::check_valid_address(
            DualAddress::from_ip_endpoint(endpoint)
         );
-        SendIPPacket send_packet(destination_addr, message_pieces);
+        const SendIPPacket send_packet(destination_addr, message_pieces);
 
         ssize_t result = 0;
         do {
@@ -226,7 +232,7 @@ namespace rudp::platform::io::internal::sys {
         } while (result < 0 && errno == EINTR);
 
         if (result < 0) {
-            int send_error = errno;
+            const int send_error = errno;
             return SocketSendResult::with_error(
                errno_to_send_code(send_error),
                send_error
@@ -237,12 +243,13 @@ namespace rudp::platform::io::internal::sys {
     }
 
     SocketReceiveResult Socket::receive_on_socket() {
-        if (!this->bound()) {
+        if (!this->bound() || !this->local.has_value()) {
             throw IOException(
                make_error_code(IOErrorCode::NotReady),
                "Trying to receive on a socket that is not bound"
             );
         }
+        const common::IPEndpoint bound_local = *this->local;
 
         ReceivedIPPacket received_context(this->interpreter->get_receiver());
 
@@ -256,7 +263,7 @@ namespace rudp::platform::io::internal::sys {
         } while (result < 0 && errno == EINTR);
 
         if (result < 0) {
-            int recv_error = errno;
+            const int recv_error = errno;
             if (is_would_block(recv_error)) {
                 return SocketReceiveResult::no_data();
             }
@@ -290,8 +297,8 @@ namespace rudp::platform::io::internal::sys {
         return SocketReceiveResult::with_data(
            SocketPacket{
               .sender = *sender,
-              .receiver = received_context.destination(this->local->port())
-                             .value_or(*this->local),
+              .receiver = received_context.destination(bound_local.port())
+                             .value_or(bound_local),
               .receive_buffer = *resolved,
            }
         );
