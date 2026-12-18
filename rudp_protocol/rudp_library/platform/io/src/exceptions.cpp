@@ -1,8 +1,24 @@
 #include <format>
+#include <optional>
 #include <rudp/platform/io/exceptions.hpp>
+#include <type_traits>
+#include <utility>
 
 namespace rudp::platform::io {
     namespace {
+        // IOErrorCode is backed by a narrow integer, and static_cast from int
+        // wraps modulo its range (257 -> 1). Reject such values up front so
+        // they can never alias a real code.
+        std::optional<IOErrorCode> to_io_error_code(int error_code) {
+            if (!std::in_range<std::underlying_type_t<IOErrorCode>>(
+                   error_code
+                )) {
+                return std::nullopt;
+            }
+
+            return static_cast<IOErrorCode>(error_code);
+        }
+
         std::string build_socket_preamble(int source_errno) {
             return std::format("[Socket (ERRNO {})]", source_errno);
         }
@@ -13,7 +29,12 @@ namespace rudp::platform::io {
     }
 
     std::string IOErrorCategory::message(int error_code) const {
-        switch (static_cast<IOErrorCode>(error_code)) {
+        const std::optional<IOErrorCode> code = to_io_error_code(error_code);
+        if (!code.has_value()) {
+            return "Unknown Platform IO error";
+        }
+
+        switch (*code) {
             case IOErrorCode::NotImplemented:
                 return "Operation is not implemented on this platform";
             case IOErrorCode::ContractViolation:
@@ -51,6 +72,46 @@ namespace rudp::platform::io {
         }
 
         return "Unknown Platform IO error";
+    }
+
+    std::error_condition IOErrorCategory::default_error_condition(
+       int error_code
+    ) const noexcept {
+        const std::optional<IOErrorCode> code = to_io_error_code(error_code);
+        if (!code.has_value()) {
+            return {error_code, *this};
+        }
+
+        switch (*code) {
+            case IOErrorCode::NotImplemented:
+                return std::make_error_condition(
+                   std::errc::function_not_supported
+                );
+            case IOErrorCode::ContractViolation:
+            case IOErrorCode::NotReady:
+                return std::make_error_condition(std::errc::invalid_argument);
+            case IOErrorCode::NotDefined:
+                return std::make_error_condition(
+                   std::errc::bad_file_descriptor
+                );
+            case IOErrorCode::QueueMessageMalformed:
+            case IOErrorCode::PacketMalformed:
+                return std::make_error_condition(std::errc::bad_message);
+            case IOErrorCode::SocketInitialization:
+            case IOErrorCode::SocketModification:
+            case IOErrorCode::SocketBind:
+            case IOErrorCode::SocketSend:
+            case IOErrorCode::SocketReceive:
+            case IOErrorCode::SocketCreate:
+            case IOErrorCode::OpenQueueFailure:
+            case IOErrorCode::QueueRegistration:
+            case IOErrorCode::QueueWait:
+            case IOErrorCode::QueueWake:
+            case IOErrorCode::UnknownException:
+                break;
+        }
+
+        return {error_code, *this};
     }
 
     const std::error_category& io_category() noexcept {

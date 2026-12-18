@@ -6,6 +6,7 @@
 #include <rudp/common/endpoint.hpp>
 #include <rudp/common/envelope.hpp>
 #include <system_error>
+#include <vector>
 
 namespace rudp::platform::io {
 
@@ -42,7 +43,7 @@ namespace rudp::platform::io {
 
     struct ReceivedPacket {
     public:
-        common::AnonymousEnvelope data;
+        std::vector<std::byte> data;
         common::NetworkEndpoint sender;
         common::NetworkEndpoint receiver;
     };

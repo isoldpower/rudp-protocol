@@ -4,7 +4,7 @@ CPP_COMPILER ?= g++
 C_COMPILER ?= gcc
 BUILD_TYPE ?= Debug
 CLEAN ?= 0
-PRESERVE ?= 0
+PRESERVE ?= 1
 
 
 compile: ## Build from SOURCE_DIR to BUILD_DIR using specified options;

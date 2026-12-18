@@ -60,23 +60,42 @@ endif()
 
 if (BUILD_TESTING)
     add_executable(rudp_io_tests
-        tests/main_test.cpp)
+        tests/exceptions_test.cpp
+        tests/link_contract_test.cpp
+        tests/poller_contract_test.cpp
+        tests/detail/registration_key_test.cpp
+        tests/internal/poller_registrar_test.cpp)
 
-    if (NOT EMSCRIPTEN)
-        if (WIN32)
+    # White-box tests (tests/internal) reach into implementation headers.
+    target_include_directories(rudp_io_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+    if (EMSCRIPTEN)
+        target_sources(rudp_io_tests PRIVATE
+            tests/web/link_poller_test.cpp
+            tests/web/network_link_test.cpp)
+    else()
+        # Any non-browser backend: tests that only use the public API.
+        target_sources(rudp_io_tests PRIVATE
+            tests/native/link_poller_test.cpp
+            tests/native/network_link_test.cpp)
+
+        if (NOT WIN32)
+            # POSIX-only (raw descriptors, fcntl, errno values).
             target_sources(rudp_io_tests PRIVATE
-                tests/windows_test.cpp)
-        elseif (APPLE OR CMAKE_SYSTEM_NAME MATCHES "BSD")
+                tests/native/posix/link_poller_test.cpp
+                tests/native/posix/network_link_test.cpp)
+        else ()
+            # Windows-only (Winsock handles, WSA error codes).
             target_sources(rudp_io_tests PRIVATE
-                tests/apple_test.cpp)
-        else()
-            target_sources(rudp_io_tests PRIVATE
-                tests/linux_test.cpp)
+                tests/native/windows/link_poller_test.cpp
+                tests/native/windows/network_link_test.cpp)
         endif()
     endif()
 
     target_link_libraries(rudp_io_tests PRIVATE
         GTest::gtest_main
+        GTest::gmock
         rudp_io
         cxx_setup)
 

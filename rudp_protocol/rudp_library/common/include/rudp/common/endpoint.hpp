@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -18,8 +19,22 @@ namespace rudp::common {
         IPv6 = 16,
     };
 
-    constexpr std::string address_family_verbose(AddressFamily family) {
-        return family == AddressFamily::IPv4 ? "IPv4" : "IPv6";
+    constexpr std::array ADDRESS_FAMILIES{
+       AddressFamily::IPv4,
+       AddressFamily::IPv6,
+    };
+
+    constexpr std::string_view address_family_verbose(AddressFamily family) {
+        switch (family) {
+            case AddressFamily::IPv4:
+                return "IPv4";
+            case AddressFamily::IPv6:
+                return "IPv6";
+            default:
+                break;
+        }
+
+        return "";
     }
 
     template <AddressFamily Family>
@@ -37,11 +52,17 @@ namespace rudp::common {
         static constexpr IPEndpointBase<Family> server_endpoint(
            std::uint16_t port
         ) {
-            return IPEndpointBase<Family>{.port = port};
+            return IPEndpointBase<Family>{
+               .address_bytes = std::array<uint8_t, address_size>{0},
+               .port = port,
+            };
         }
 
         static constexpr IPEndpointBase<Family> client_endpoint() {
-            return IPEndpointBase<Family>{};
+            return IPEndpointBase<Family>{
+               .address_bytes = std::array<uint8_t, address_size>{0},
+               .port = 0,
+            };
         }
 
         static constexpr IPEndpointBase<Family> from_octets(
@@ -55,7 +76,7 @@ namespace rudp::common {
         {
             return IPEndpointBase<Family>{
                .address_bytes = {one, two, three, four},
-               .port = port
+               .port = port,
             };
         }
 
@@ -94,7 +115,16 @@ namespace rudp::common {
         }
 
         AddressFamily get_family() const {
-            return this->is_ipv4() ? AddressFamily::IPv4 : AddressFamily::IPv6;
+            if (this->is_ipv4()) {
+                return AddressFamily::IPv4;
+            }
+            if (this->is_ipv6()) {
+                return AddressFamily::IPv6;
+            }
+
+            throw std::logic_error(
+               "get_family(): IPEndpoint is neither IPv4 nor IPv6"
+            );
         }
 
         std::uint16_t port() const {
@@ -114,6 +144,83 @@ namespace rudp::common {
 
     private:
         std::variant<IPv4Endpoint, IPv6Endpoint> real_value;
+    };
+
+    class IPEndpointBuilder {
+    public:
+        IPEndpointBuilder* set_port(int port) {
+            this->port = port;
+            return this;
+        }
+
+        IPEndpointBuilder* with_ipv4_loopback() {
+            this->is_ipv4 = true;
+            this->address_bytes = std::array<std::uint8_t, 16>{127, 0, 0, 1};
+
+            return this;
+        }
+
+        IPEndpointBuilder* with_ipv4(std::array<uint8_t, 4> bytes) {
+            this->is_ipv4 = true;
+            for (std::size_t i = 0; i < bytes.size(); i++) {
+                address_bytes.at(i) = bytes.at(i);
+            }
+
+            return this;
+        }
+
+        IPEndpointBuilder* with_ipv6_loopback() {
+            this->is_ipv4 = false;
+            this->address_bytes = std::array<std::uint8_t, 16>{0};
+            this->address_bytes.at(15) = 1;
+
+            return this;
+        }
+
+        IPEndpointBuilder* with_ipv6(std::array<uint8_t, 16> bytes) {
+            this->is_ipv4 = false;
+            for (std::size_t i = 0; i < bytes.size(); i++) {
+                address_bytes.at(i) = bytes.at(i);
+            }
+
+            return this;
+        }
+
+        IPEndpoint build() {
+            if (this->is_ipv4) {
+                IPv4Endpoint endpoint{.port = this->port};
+                std::copy_n(
+                   this->address_bytes.begin(),
+                   endpoint.address_bytes.size(),
+                   endpoint.address_bytes.begin()
+                );
+
+                this->reset_values();
+                return IPEndpoint{endpoint};
+            }
+
+            IPv6Endpoint endpoint{.port = this->port};
+            std::copy_n(
+               this->address_bytes.begin(),
+               endpoint.address_bytes.size(),
+               endpoint.address_bytes.begin()
+            );
+
+            this->reset_values();
+            return IPEndpoint{endpoint};
+        }
+
+    private:
+        bool is_ipv4{true};
+
+        std::uint16_t port{0};
+        std::array<std::uint8_t, 16> address_bytes{0};
+
+        void reset_values() {
+            this->port = 0;
+            this->is_ipv4 = true;
+            this->address_bytes = {0};
+        }
     };
 
     class NetworkEndpoint {
@@ -169,8 +276,8 @@ struct std::hash<rudp::common::IPEndpointBase<Family>> {
                                         << (sizeof(endpoint.port) *
                                             rudp::common::BITS_IN_BYTE));
         // We mix each byte's value into each bit we already have in hash by
-        // multiplying it by value. Why 31: Its odd, its close to the power of 2
-        // (31 = 32 - 1, or (hash << 5) - hash), and it's prime.
+        // multiplying it by value. Why 31: Its odd, its close to the power
+        // of 2 (31 = 32 - 1, or (hash << 5) - hash), and it's prime.
         for (uint8_t addr_byte : endpoint.address_bytes) {
             hash = (hash * 31) + addr_byte;
         }

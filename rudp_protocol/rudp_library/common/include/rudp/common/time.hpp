@@ -9,6 +9,7 @@ namespace rudp::common {
     using Clock = std::chrono::steady_clock;
     using TimePoint = Clock::time_point;
     using Duration = std::chrono::microseconds;
+    using DurationMs = std::chrono::milliseconds;
 
     constexpr std::uint64_t to_microseconds(TimePoint time_point) {
         auto since_epoch = time_point.time_since_epoch();
@@ -23,6 +24,13 @@ namespace rudp::common {
         )};
     }
 
+    constexpr std::uint64_t to_milliseconds(TimePoint time_point) {
+        auto since_epoch = time_point.time_since_epoch();
+        auto duration = std::chrono::duration_cast<DurationMs>(since_epoch);
+
+        return duration.count();
+    }
+
     constexpr std::timespec to_timespec(Duration duration) {
         auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
            duration
@@ -33,7 +41,7 @@ namespace rudp::common {
 
         return std::timespec{
            .tv_sec = static_cast<std::time_t>(seconds.count()),
-           .tv_nsec = static_cast<long>(nanoseconds.count())
+           .tv_nsec = static_cast<long>(nanoseconds.count()),
         };
     }
 }  // namespace rudp::common

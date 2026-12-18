@@ -30,6 +30,9 @@ Checks: >
   -readability-function-cognitive-complexity,
   -readability-implicit-bool-conversion,
   -readability-redundant-access-specifiers
+CheckOptions:
+  readability-trailing-comma.SingleLineCommaPolicy: Ignore
+  readability-trailing-comma.MultiLineCommaPolicy: Append
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*/rudp_protocol/.*'
 FormatStyle: file

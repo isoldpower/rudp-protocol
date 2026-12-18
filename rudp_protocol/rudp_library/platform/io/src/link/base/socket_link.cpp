@@ -3,6 +3,7 @@
 #include <optional>
 #include <rudp/platform/io/exceptions.hpp>
 #include <utility>
+#include <vector>
 
 namespace rudp::platform::io::internal {
 
@@ -68,7 +69,7 @@ namespace rudp::platform::io::internal {
                .status = SendStatus::PeerUnreachable,
                .error = std::make_error_code(
                   std::errc::address_family_not_supported
-               )
+               ),
             };
         }
 
@@ -84,7 +85,7 @@ namespace rudp::platform::io::internal {
         const sys::SendError* error = send_result.error();
         return SendResult{
            .status = to_send_status(error->code),
-           .error = {error->system_error, std::system_category()}
+           .error = {error->system_error, std::system_category()},
         };
     }
 
@@ -103,20 +104,22 @@ namespace rudp::platform::io::internal {
             return ReceiveResult{
                .message = std::nullopt,
                .status = ReceiveStatus::Failed,
-               .error = to_error_code(*error)
+               .error = to_error_code(*error),
             };
         }
 
         const sys::SocketPacket* packet = receive_result.as_data();
+        const common::AnonymousEnvelope body = packet->receive_buffer
+                                                  .body_bytes;
         return ReceiveResult{
            .message =
               ReceivedPacket{
-                 .data = packet->receive_buffer.body_bytes,
+                 .data = std::vector<std::byte>(body.begin(), body.end()),
                  .sender = packet->sender,
-                 .receiver = packet->receiver
+                 .receiver = packet->receiver,
               },
            .status = ReceiveStatus::Received,
-           .error = {}
+           .error = {},
         };
     }
 

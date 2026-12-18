@@ -32,6 +32,9 @@ namespace rudp::platform::io {
     public:
         const char* name() const noexcept override;
         std::string message(int error_code) const override;
+        std::error_condition default_error_condition(
+           int error_code
+        ) const noexcept override;
     };
 
     const std::error_category& io_category() noexcept;
